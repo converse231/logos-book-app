@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { InteractionManager, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +14,7 @@ import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { OfflineNotice } from '@/components/shared/OfflineNotice';
 import { DiscoverRow } from '@/components/discover/DiscoverRow';
 import { Reveal } from '@/components/shared/Reveal';
+import { SectionHeader } from '@/components/shared/SectionHeader';
 
 // NYT lists surfaced as carousels (encoded name → display title).
 const NYT_LISTS: { name: string; title: string }[] = [
@@ -25,7 +26,7 @@ const TOP_CATEGORIES = ['Fiction', 'Mystery', 'Thriller']; // populated with cov
 const MORE_CATEGORIES = ['Science Fiction', 'Fantasy', 'Romance', 'Nonfiction', 'Biography', 'History', 'Horror', 'Poetry', 'Self-Help'];
 const TOP_AUTHORS = ['Brandon Sanderson', 'Colleen Hoover', 'Stephen King', 'Sally Rooney', 'Haruki Murakami', 'Andy Weir', 'Emily Henry', 'Kazuo Ishiguro'];
 
-// Discover hub — Mood Reader banner + recommendation rows (For You, Trending),
+// Discover hub — recommendation rows (For You, Trending), NYT lists,
 // the top 3 categories as cover carousels (+ a "More categories" toggle for the
 // rest), and top authors with Open Library headshots. Catalog data loads ONCE on
 // mount (it doesn't change per focus) to keep network calls down.
@@ -56,7 +57,7 @@ export default function Discover() {
   //
   // Split by what the reader can actually see. The three above-the-fold rows go
   // immediately; everything below the fold waits for the transition to finish.
-  // InteractionManager is exactly this: "run after the animations are done".
+  // requestIdleCallback is exactly this: "run once the JS thread is free" (InteractionManager, removed in RN 0.88, was the old spelling).
   useEffect(() => {
     let alive = true;
 
@@ -77,7 +78,7 @@ export default function Discover() {
     api.getRecommendedBooks().then((r) => alive && setTrending(r)).catch(() => alive && setTrending([]));
 
     // Below the fold — deferred until the tab has settled.
-    const handle = InteractionManager.runAfterInteractions(() => {
+    const handle = requestIdleCallback(() => {
       if (!alive) return;
       NYT_LISTS.forEach((l) => {
         api.getBestsellers(l.name)
@@ -94,7 +95,7 @@ export default function Discover() {
 
     return () => {
       alive = false;
-      handle.cancel();
+      cancelIdleCallback(handle);
     };
   }, [api, nonce]);
 
@@ -156,28 +157,8 @@ export default function Discover() {
           />
         </Reveal>
 
-        {/* Mood Reader — parked. Every open spends Anthropic credit, and it isn't
-            worth funding before launch. It sits below the first two rows as a quiet
-            teaser: leading the tab with something you can't use pushed every real book
-            below the fold. Re-enable by making this a PressBlock routed to /ai. */}
-        <Reveal index={3}>
-          <View style={styles.padded}>
-            <View
-              accessible
-              accessibilityLabel="Mood Reader, find your next read by vibe. Coming soon."
-              style={[styles.banner, { backgroundColor: t.bgTer, borderColor: t.border }]}
-            >
-              <Ionicons name="sparkles" size={16} color={t.textSec} />
-              <View style={styles.bannerText}>
-                <Text style={[styles.bannerTagText, { color: t.textSec }]}>MOOD READER</Text>
-                <Text style={[styles.bannerTitle, { color: t.text }]}>Find your next read by vibe</Text>
-              </View>
-              <View style={[styles.soon, { backgroundColor: t.bgSec, borderColor: t.border }]}>
-                <Text style={[styles.soonText, { color: t.textSec }]}>SOON</Text>
-              </View>
-            </View>
-          </View>
-        </Reveal>
+        {/* Mood Reader is parked (every open spends Anthropic credit). The AI recs
+            live at app/ai/ — bring them back here as a row or banner routed to /ai. */}
 
         {/* NYT Bestsellers — cached weekly server-side. Attribution required by ToS. */}
         {NYT_LISTS.map((l) => (
@@ -192,7 +173,9 @@ export default function Discover() {
         ))}
 
         {/* Browse by category — top 3 as carousels, rest behind a toggle */}
-        <Text style={[styles.sectionTitle, styles.padded, { color: t.text }]}>Browse by category</Text>
+        <View style={styles.padded}>
+          <SectionHeader title="Browse by category" />
+        </View>
         {TOP_CATEGORIES.map((c) => (
           <DiscoverRow
             key={c}
@@ -227,7 +210,7 @@ export default function Discover() {
 
         {/* Top authors */}
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: t.text }]}>Top authors</Text>
+          <SectionHeader title="Top authors" />
           <View style={styles.authorWrap}>
             {TOP_AUTHORS.map((a) => (
               <AuthorCard key={a} name={a} photo={authorPhotos[a]} onPress={() => openAuthor(a)} />
@@ -269,18 +252,7 @@ const styles = StyleSheet.create({
   padded: { paddingHorizontal: 18 },
   title: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 40, paddingHorizontal: 18 },
 
-  banner: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH },
-  bannerText: { flex: 1, gap: 2 },
-  bannerTagText: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 1.5 },
-  bannerTitle: { fontFamily: FONTS.uiSemiBold, fontSize: 15, lineHeight: 19 },
-  soon: {
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.sm,
-    borderWidth: BORDER_WIDTH, alignSelf: 'center',
-  },
-  soonText: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 1.2 },
-
   section: { gap: 12, paddingHorizontal: 18 },
-  sectionTitle: { fontFamily: FONTS.displayBold, fontSize: 20, letterSpacing: -0.3 },
   moreBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH },
   moreBtnText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

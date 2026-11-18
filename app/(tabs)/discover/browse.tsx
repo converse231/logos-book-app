@@ -110,7 +110,7 @@ export default function Browse() {
           windowSize={7}
           onEndReached={loadMore}
           onEndReachedThreshold={0.6}
-          ListFooterComponent={loadingMore ? <ActivityIndicator color={t.accentText} style={styles.more} /> : null}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color={t.accentText} style={styles.more} /> : undefined}
           renderItem={({ item }) => (
             <Pressable onPress={() => openBook(item)} accessibilityRole="button" accessibilityLabel={`${item.title} by ${item.authors.join(', ')}`} style={({ pressed }) => [styles.cell, { width: cellWidth }, pressed && { opacity: 0.75 }]}>
               <BookCover url={item.coverUrl} title={item.title} width={cellWidth} />

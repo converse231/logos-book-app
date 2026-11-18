@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import {
-  FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD,
+  FONTS, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD,
   genreChip, hardShadow,
 } from '@/theme/tokens';
 import { CENTER_COLUMN } from '@/theme/layout';
@@ -17,7 +17,8 @@ import { buildOwnedLookup, findOwned } from '@/lib/ownedBooks';
 import { track } from '@/lib/analytics';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { BookCover } from '@/components/shared/BookCover';
-import { PressBlock } from '@/components/shared/PressBlock';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
+import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 import { Q } from '@/components/shared/Q';
 import { FinishedDatePicker } from '@/components/library/FinishedDatePicker';
 import { BookAddedOverlay } from '@/components/library/BookAddedOverlay';
@@ -197,7 +198,7 @@ export default function BookPage() {
     return (
       <ScreenBackground>
         <View style={[styles.bar, { paddingTop: topPad }]}>
-          <BackButton onPress={() => router.back()} />
+          <HeaderIconButton onPress={() => router.back()} />
         </View>
         <View style={styles.missing}>
           <Q expression="shrug" size={120} />
@@ -221,7 +222,7 @@ export default function BookPage() {
   return (
     <ScreenBackground>
       <View style={[styles.bar, { paddingTop: topPad }]}>
-        <BackButton onPress={() => router.back()} />
+        <HeaderIconButton onPress={() => router.back()} />
       </View>
 
       <ScrollView
@@ -329,14 +330,12 @@ export default function BookPage() {
                   On your shelf · {SHELF_LABEL[ownedBook.status]}
                 </Text>
               </View>
-              <PressBlock
+              <PrimaryButton
+                label="Open in library"
+                icon="library"
                 onPress={() => router.dismissTo(`/(tabs)/library/${ownedBook.id}` as Href)}
                 accessibilityLabel="Open in your library"
-                style={[styles.cta, { backgroundColor: t.accent, borderColor: INK }]}
-              >
-                <Ionicons name="library" size={18} color={PALETTE.onAccent} />
-                <Text style={styles.ctaText}>OPEN IN LIBRARY</Text>
-              </PressBlock>
+              />
             </View>
           ) : (
             <View style={styles.addBlock}>
@@ -373,24 +372,13 @@ export default function BookPage() {
                 </View>
               ) : null}
 
-              <PressBlock
+              <PrimaryButton
+                label={error ? 'Try again' : shelf === 'finished' ? 'Set finish date' : 'Add to shelf'}
+                icon={error ? 'refresh' : 'add'}
                 onPress={onAddPress}
-                disabled={adding}
+                loading={adding}
                 accessibilityLabel={`Add ${book.title} to your ${SHELF_LABEL[shelf]}`}
-                accessibilityState={{ busy: adding }}
-                style={[styles.cta, { backgroundColor: t.accent, borderColor: INK }, adding && styles.ctaBusy]}
-              >
-                {adding ? (
-                  <ActivityIndicator color={PALETTE.onAccent} />
-                ) : (
-                  <>
-                    <Ionicons name={error ? 'refresh' : 'add'} size={20} color={PALETTE.onAccent} />
-                    <Text style={styles.ctaText}>
-                      {error ? 'TRY AGAIN' : shelf === 'finished' ? 'SET FINISH DATE' : 'ADD TO SHELF'}
-                    </Text>
-                  </>
-                )}
-              </PressBlock>
+              />
             </View>
           )}
         </Reveal>
@@ -406,21 +394,6 @@ export default function BookPage() {
           underneath, so dismissing lands on "On your shelf · …". */}
       <BookAddedOverlay book={added} reduce={reduce} accent={t.accent} onDone={() => setAdded(null)} />
     </ScreenBackground>
-  );
-}
-
-function BackButton({ onPress }: { onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={12}
-      accessibilityRole="button"
-      accessibilityLabel="Back"
-      style={[styles.roundBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}
-    >
-      <Ionicons name="chevron-back" size={22} color={t.text} />
-    </Pressable>
   );
 }
 
@@ -455,7 +428,6 @@ function Pill({
 
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingBottom: 2 },
-  roundBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
   content: { paddingHorizontal: 18, gap: 18 },
 
@@ -486,12 +458,6 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   pillText: { fontFamily: FONTS.uiSemiBold, fontSize: 12, ...NO_FONT_PAD },
-  cta: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 54,
-    borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK,
-  },
-  ctaBusy: { opacity: 0.7 },
-  ctaText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, color: PALETTE.onAccent, ...NO_FONT_PAD },
   errorBanner: {
     flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12,
     borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK,

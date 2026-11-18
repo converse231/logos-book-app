@@ -4,7 +4,7 @@ import { useTheme } from '@/theme/ThemeContext';
 import { FONTS } from '@/theme/tokens';
 import { TOTAL_STEPS } from '@/stores/onboardingStore';
 import { OnboardingScaffold } from '@/components/onboarding/OnboardingScaffold';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { WelcomeStatCard } from '@/components/onboarding/WelcomeStatCard';
 import { Q } from '@/components/shared/Q';
 

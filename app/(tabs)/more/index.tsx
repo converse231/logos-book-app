@@ -9,13 +9,14 @@ import { PressRow } from '@/components/shared/PressRow';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, RADIUS } from '@/theme/tokens';
+import { FONTS, FONT_SIZE, BORDER_WIDTH, PALETTE, RADIUS, SPACING } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { UserProfile } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { Card } from '@/components/shared/Card';
 import { LevelNameBadge } from '@/components/shared/LevelNameBadge';
 import { Reveal } from '@/components/shared/Reveal';
+import { Kicker } from '@/components/shared/Kicker';
 
 interface MenuItem {
   icon: keyof typeof Ionicons.glyphMap;
@@ -51,6 +52,13 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
       { icon: 'compass', label: 'Take the tour', sub: 'A ten-second look at how Quire works', action: 'tour' },
     ],
   },
+  // Dev builds only: prototypes that are not features yet.
+  ...(__DEV__
+    ? [{ title: 'Prototypes', items: [
+          { icon: 'shirt' as const, label: 'Q’s Closet', sub: 'Dress-up prototype · dev only', href: '/dev-closet' as Href },
+          { icon: 'sparkles' as const, label: 'Preview celebrations', sub: 'Every flame, badge and level-up · dev only', href: '/dev-celebrations' as Href },
+        ] }]
+    : []),
 ];
 
 // More hub — the overflow destination for everything that isn't a primary tab.
@@ -97,7 +105,7 @@ export default function More() {
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 28 }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={[styles.title, { color: t.text }]}>More</Text>
+        <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">More</Text>
 
         {/* Identity */}
         <Reveal index={0}>
@@ -133,7 +141,7 @@ export default function More() {
         {GROUPS.map((group, gi) => (
           <Reveal index={gi + 1} key={group.title}>
             <View style={styles.group}>
-              <Text style={[styles.groupTitle, { color: t.textSec }]}>{group.title}</Text>
+              <Kicker style={styles.groupTitle}>{group.title}</Kicker>
               {/* overflow:hidden is load-bearing. RN doesn't clip children to a
                   parent's border radius, and each row now paints its own opaque
                   fill (that's what animates on press) — so without this the square
@@ -166,7 +174,7 @@ export default function More() {
                     <View
                       style={[
                         styles.iconChip,
-                        { backgroundColor: item.tint === 'gold' ? 'rgba(255,197,61,0.14)' : t.accentMuted },
+                        { backgroundColor: item.tint === 'gold' ? PALETTE.goldAlpha06 : t.accentMuted },
                       ]}
                     >
                       <AppIcon name={item.icon} tint={item.tint === 'gold' ? 'gold' : 'accent'} size={19} color={item.tint === 'gold' ? t.gold : t.accent} />
@@ -208,23 +216,24 @@ export default function More() {
 // Module-level so the menu groups don't re-animate when the profile loads in.
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 18, gap: 16 },
-  title: { fontFamily: FONTS.displayBold, fontSize: 32, lineHeight: 36 },
+  content: { paddingHorizontal: 18, gap: SPACING[4] },
+  // Same tab-root title as Library / Stats / Discover.
+  title: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 40 },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  avatar: { width: 56, height: 56, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatar: { width: 56, height: 56, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarImg: { width: '100%', height: '100%' },
   avatarText: { fontFamily: FONTS.uiBold, fontSize: 22 },
   identityInfo: { flex: 1, gap: 3 },
   name: { fontFamily: FONTS.displayBold, fontSize: 22, lineHeight: 26 },
   handle: { fontFamily: FONTS.uiMedium, fontSize: 13 },
-  badgeWrap: { flexDirection: 'row', marginTop: 4 },
+  badgeWrap: { flexDirection: 'row', marginTop: SPACING[1] },
   group: { gap: 10 },
   rowCard: { overflow: 'hidden' },
-  groupTitle: { fontFamily: FONTS.uiBold, fontSize: 12, letterSpacing: 0.6, marginLeft: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
+  groupTitle: { marginLeft: SPACING[1] },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: SPACING[4] },
   iconChip: { width: 40, height: 40, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
-  rowLabel: { fontFamily: FONTS.uiSemiBold, fontSize: 16 },
+  rowLabel: { fontFamily: FONTS.uiSemiBold, fontSize: FONT_SIZE.base },
   rowSub: { fontFamily: FONTS.uiRegular, fontSize: 13 },
   signOut: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: RADIUS.md, borderWidth: 1, marginTop: 4 },
   signOutText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },

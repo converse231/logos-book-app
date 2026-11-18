@@ -8,7 +8,7 @@ import { FONTS, RADIUS } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { TOTAL_STEPS, useOnboardingStore } from '@/stores/onboardingStore';
 import { OnboardingScaffold } from '@/components/onboarding/OnboardingScaffold';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { WheelPicker } from '@/components/onboarding/WheelPicker';
 
 const CURRENT_YEAR = new Date().getFullYear();

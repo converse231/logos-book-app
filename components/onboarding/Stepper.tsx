@@ -1,3 +1,4 @@
+import type { TextInputInstance } from 'react-native';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -36,7 +37,7 @@ export function Stepper({
   const t = useTheme();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
 
   const valueRef = useRef(value);
   valueRef.current = value;

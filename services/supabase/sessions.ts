@@ -189,8 +189,10 @@ export const sessionApi: Partial<QuireApi> = {
         result.levelName = u.level_name;
         result.leveledUp = u.level > levelNumber(newXp - result.xpGained);
       }
-    } catch {
-      /* keep leveledUp=false */
+    } catch (e) {
+      // leveledUp stays false; Home's takeLevelCelebration still catches the climb
+      // on the way back. Logged because this swallow used to be silent.
+      console.warn('[completeSession] level follow-up read failed', e);
     }
     return result;
   },

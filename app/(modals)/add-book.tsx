@@ -261,7 +261,7 @@ export default function AddBook() {
               ListHeaderComponent={
                 !showingResults && recommended.length > 0 ? (
                   <Text style={[styles.recHeader, { color: t.textSec }]}>POPULAR RIGHT NOW</Text>
-                ) : null
+                ) : undefined
               }
               ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: t.border }]} />}
               renderItem={renderRow}
@@ -272,7 +272,7 @@ export default function AddBook() {
                   <View style={styles.moreRow}>
                     <ActivityIndicator color={t.accentText} />
                   </View>
-                ) : null
+                ) : undefined
               }
             />
           )}

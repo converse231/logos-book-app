@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, BORDER_WIDTH, RADIUS } from '@/theme/tokens';
+import { FONTS, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS } from '@/theme/tokens';
 import { StreakState, UserBook } from '@/services/types';
 import { Card } from '@/components/shared/Card';
 import { BookCover } from '@/components/shared/BookCover';
@@ -113,17 +113,19 @@ export function ReadTodayCard({
             disabled={readToday}
             accessibilityLabel={readToday ? 'Already logged today' : 'Log that you read today'}
             accessibilityState={{ disabled: readToday }}
+            radius={RADIUS.lg}
             style={[
+              // Secondary (cream) on purpose: START READING above is the one coral CTA on Home.
               styles.btn,
-              { backgroundColor: readToday ? t.bgTer : t.accent, borderColor: t.border },
+              { backgroundColor: readToday ? t.bgTer : t.bgSec, borderColor: t.border },
             ]}
           >
             {readToday ? (
               <Ionicons name="checkmark" size={16} color={t.textSec} />
             ) : (
-              <AppIcon name="flame" tint="cream" size={18} />
+              <AppIcon name="flame" tint="ember" size={18} />
             )}
-            <Text style={[styles.btnText, { color: readToday ? t.textSec : t.onAccent }]}>
+            <Text style={[styles.btnText, { color: readToday ? t.textSec : t.text }]}>
               {readToday ? 'Read today' : 'I read today'}
             </Text>
           </PressBlock>
@@ -148,7 +150,8 @@ const styles = StyleSheet.create({
   dot: { width: 30, height: 30, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   dayLetter: { fontFamily: FONTS.monoBold, fontSize: 12 },
   todayDot: { width: 4, height: 4, borderRadius: RADIUS.md, backgroundColor: 'transparent' },
-  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH },
+  // Same block as PrimaryButton: 52 tall, thick ink border, lg radius.
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: RADIUS.lg, borderWidth: BORDER_WIDTH_THICK },
   btnText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 0.3 },
   coverFrame: { borderWidth: BORDER_WIDTH, borderRadius: RADIUS.md },
 });

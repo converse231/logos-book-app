@@ -167,5 +167,6 @@ export function AppIcon({ name, focused, tint, size = 24, color, style }: AppIco
   }
 
   const glyph = (focused === false ? `${name}-outline` : name) as IoniconName;
-  return <Ionicons name={glyph} size={size} color={color} />;
+  // ponytail: Ionicons types colour as string; RN 0.88 widened ColorValue past it.
+  return <Ionicons name={glyph} size={size} color={color as string} />;
 }

@@ -8,7 +8,7 @@ import { FONTS, RADIUS } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { FeedbackKind } from '@/services/types';
 import { SheetScaffold } from '@/components/shared/SheetScaffold';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 
 const KINDS: { key: FeedbackKind; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'bug', label: 'Bug', icon: 'bug-outline' },

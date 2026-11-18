@@ -7,9 +7,9 @@ import { AppIcon, type IconTint } from '@/components/shared/AppIcon';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, SHADOW, NO_FONT_PAD, RADIUS } from '@/theme/tokens';
+import { FONTS, PALETTE, BORDER_WIDTH, BORDER_WIDTH_THICK, SHADOW, NO_FONT_PAD, RADIUS } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
-import { HomeData, ReadingSession, Review, StatsData, UserBook } from '@/services/types';
+import { HomeData, StatsData, UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { PressBlock } from '@/components/shared/PressBlock';
 import { Card } from '@/components/shared/Card';
@@ -23,24 +23,21 @@ import { StreakHero } from '@/components/home/StreakHero';
 import { Skeleton } from '@/components/shared/Skeleton';
 import { ErrorState } from '@/components/shared/ErrorState';
 import { RefreshingOverlay, HIDDEN_SPINNER } from '@/components/shared/RefreshingOverlay';
-import { SectionHeader } from '@/components/home/SectionHeader';
+import { SectionHeader } from '@/components/shared/SectionHeader';
+import { SessionRow } from '@/components/session/SessionRow';
 import { ChallengeCard, ChallengeCardProps } from '@/components/home/ChallengeCard';
-import { ReviewQuoteCard } from '@/components/home/ReviewQuoteCard';
 import { ReadTodayCard } from '@/components/home/ReadTodayCard';
 import { localDateString } from '@/stores/sessionStore';
 import { drainQueue } from '@/lib/sessionQueue';
 import { takeBreakOverlay, takeStreakCelebration } from '@/lib/streakCelebration';
+import { takeLevelCelebration } from '@/lib/levelCelebration';
+import { setPendingBadges, takeBadgeCelebrations } from '@/lib/badgeCelebration';
 import { shouldOfferTour } from '@/lib/tour';
 import { useTour } from '@/components/tour/TourProvider';
 import { Reveal } from '@/components/shared/Reveal';
 
 /** How long the shelf + lifetime stats stay good for across a tab return. */
 const SHELF_FRESH_MS = 30_000;
-
-interface FeaturedReviews {
-  book: UserBook;
-  reviews: Review[];
-}
 
 export default function Home() {
   const t = useTheme();
@@ -52,7 +49,6 @@ export default function Home() {
   const [data, setData] = useState<HomeData | null>(null);
   const [shelf, setShelf] = useState<UserBook[] | null>(null);
   const [stats, setStats] = useState<StatsData | null>(null);
-  const [featured, setFeatured] = useState<FeaturedReviews | null>(null);
   const [error, setError] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -117,15 +113,40 @@ export default function Home() {
             });
           } else {
             takeStreakCelebration(h.streak.currentStreak).then((celebrate) => {
-              if (!alive || !celebrate) return;
-              router.push({
-                pathname: '/(modals)/streak-unlocked',
-                params: {
-                  day: String(celebrate),
-                  pages: String(st?.lifetimePages ?? ''),
-                  books: String(st?.booksFinished ?? ''),
-                },
-              } as unknown as Href);
+              if (!alive) return;
+              if (celebrate) {
+                router.push({
+                  pathname: '/(modals)/streak-unlocked',
+                  params: {
+                    day: String(celebrate),
+                    pages: String(st?.lifetimePages ?? ''),
+                    books: String(st?.booksFinished ?? ''),
+                  },
+                } as unknown as Href);
+                // A level-up from the same session waits its turn: closing the
+                // streak overlay refocuses Home, and this effect claims it then.
+                return;
+              }
+              // Catches every level-up session-complete never saw: the read-today
+              // check-in, an offline session syncing, a failed follow-up read.
+              takeLevelCelebration(h.user.level).then((from) => {
+                if (!alive) return;
+                if (from !== null) {
+                  router.push({
+                    pathname: '/(modals)/level-up',
+                    params: { level: String(h.user.level), from: String(from), name: h.user.levelName },
+                  } as unknown as Href);
+                  return; // badges wait for the next focus, after this closes
+                }
+                // Badges come with the stats, which are cached for 30s; when they
+                // were not refetched this focus, the next one picks the badges up.
+                if (!st) return;
+                takeBadgeCelebrations(st.badges).then((fresh) => {
+                  if (!alive || fresh.length === 0) return;
+                  setPendingBadges(fresh);
+                  router.push('/(modals)/badge-unlocked' as Href);
+                });
+              });
             });
           }
           // The tour offer is the quietest thing that can appear here, so it waits
@@ -136,19 +157,6 @@ export default function Home() {
             shouldOfferTour().then((yes) => {
               if (alive && yes) offerTour();
             });
-          }
-
-          const finished = s?.find((b) => b.status === 'finished');
-          if (finished) {
-            api.getReviews(finished.book.id).then((rv) => {
-              // Written reviews lead — a pull-quote says more than a number — but
-              // rating-only ones still feature, rendered by ReviewQuoteCard as
-              // "Daniel rated this 5 stars" rather than being dropped.
-              const ranked = [...rv].sort(
-                (a, b) => Number(!!b.body?.trim()) - Number(!!a.body?.trim())
-              );
-              if (alive && ranked.length) setFeatured({ book: finished, reviews: ranked });
-            }).catch(() => {});
           }
         })
         .catch(() => alive && setError(true))
@@ -185,9 +193,11 @@ export default function Home() {
   const booksFinished = stats.booksFinished;
   const goalPct = data.goal ? Math.min(1, booksFinished / data.goal.goalBooks) : 0;
   const initials = (data.user.displayName ?? 'R').trim().charAt(0).toUpperCase();
-  // Late-night reading gets a sleepy Q + a knowing greeting.
+  // Q's mood in the no-active-book state: worried when the streak is at risk,
+  // sleepy late at night (matches the "Reading late?" greeting), else a shrug.
   const nightHour = new Date().getHours();
   const isNight = nightHour >= 22 || nightHour < 5;
+  const emptyQ = data.streak.isAtRisk ? 'concerned' : isNight ? 'sleepy' : 'shrug';
   // Daily check-in: every local-date with a session (heatmapDays covers all read
   // days; recentSessions is only the last 7 sessions, so multi-session days there
   // drop earlier read days off the week strip).
@@ -199,26 +209,6 @@ export default function Home() {
   // Recent sessions preview: last few sessions with their book (resolved from the shelf).
   const bookByUserBookId = new Map(shelf.map((b) => [b.id, b]));
   const recentSessions = data.recentSessions.slice(0, 3);
-  const openSession = (s: ReadingSession) => {
-    Haptics.selectionAsync();
-    const ub = bookByUserBookId.get(s.userBookId);
-    router.push({
-      pathname: '/session/detail',
-      params: {
-        sessionId: s.id,
-        title: ub?.book.title ?? 'A book',
-        cover: ub?.book.coverUrl ?? '',
-        format: s.format,
-        startedAt: s.startedAt,
-        durationSeconds: String(s.durationSeconds),
-        pagesRead: s.pagesRead != null ? String(s.pagesRead) : '',
-        minutesListened: s.minutesListened != null ? String(s.minutesListened) : '',
-        pph: s.pph != null ? String(s.pph) : '',
-        isPersonalBest: s.isPersonalBest ? '1' : '',
-        xpAwarded: String(s.xpAwarded),
-      },
-    } as unknown as Href);
-  };
 
   // Challenges — surfaced from real gamification state, most urgent first.
   const challenges: ChallengeCardProps[] = [];
@@ -240,34 +230,8 @@ export default function Home() {
         } as unknown as Href),
     });
   }
-  // LEGACY (2026-08-04): Comeback Challenges were replaced by streak restores.
-  // fn_evaluate_streaks no longer creates them, but complete_session still advances
-  // the ones already open, so this card stays until the last in-flight challenge
-  // completes or expires — then it's dead code and can go with the modal + table.
-  if (data.comeback) {
-    const daysLeft = Math.max(0, Math.ceil((new Date(data.comeback.expiresAt).getTime() - Date.now()) / 86400000));
-    challenges.push({
-      tone: 'ember',
-      icon: 'flash',
-      kicker: 'Comeback',
-      title: `Restore your ${data.comeback.streakAtBreak}-day streak`,
-      progress: data.comeback.sessionsCompleted / 3,
-      footer: `${data.comeback.sessionsCompleted} of 3 sessions · ${daysLeft} days left`,
-      onPress: () => router.push('/(modals)/comeback' as Href),
-    });
-  }
-  if (!data.comeback && !broken) {
-    // While a comeback or a restorable break is showing, the streak is 0 — an
-    // "extend your 0-day streak" card would contradict the card above it.
-    challenges.push({
-      tone: 'ember',
-      icon: 'flame',
-      kicker: 'Streak',
-      title: data.streak.isAtRisk ? `Save your ${data.streak.currentStreak}-day streak` : `Extend your ${data.streak.currentStreak}-day streak`,
-      footer: data.streak.isAtRisk ? 'Ends tonight — read to keep it' : 'Read today to push it further',
-      onPress: startActive,
-    });
-  }
+  // No "extend your N-day streak" card: the hero and the week strip already say
+  // it, and a third copy of the streak made the screen nag instead of inform.
   if (data.almostThere) {
     challenges.push({
       tone: 'lilac',
@@ -350,7 +314,6 @@ export default function Home() {
           <StreakHero
             currentStreak={data.streak.currentStreak}
             isAtRisk={data.streak.isAtRisk}
-            hasComeback={!!data.comeback}
             hasEverRead={!!data.streak.lastReadLocalDate}
             almostThere={!!data.almostThere}
             readToday={readToday}
@@ -358,53 +321,8 @@ export default function Home() {
           />
         </Reveal>
 
-        {/* 2 — Reading stats (tinted blocks; almost-there lives in the hero + challenges) */}
+        {/* 2 — Continue reading: the screen's primary action, kept above the fold */}
         <Reveal index={2}>
-          <View style={styles.section}>
-            <SectionHeader
-              title="Your reading"
-              actionLabel="All stats"
-              onAction={() => router.push('/(tabs)/stats' as Href)}
-            />
-            <View style={styles.statBlocks}>
-              <StatBlock icon="reader-outline" art="accent" tint={t.accentMuted} color={t.accentText} value={stats.lifetimePages.toLocaleString()} label="PAGES" t={t} />
-              <StatBlock icon="time-outline" art="ember" tint="rgba(242,145,63,0.16)" color={t.ember} value={`${stats.lifetimeHours}h`} label="READ" t={t} />
-              <StatBlock icon="checkmark-done-outline" art="gold" tint="rgba(243,194,76,0.18)" color={t.gold} value={`${stats.booksFinished}`} label="BOOKS" t={t} />
-            </View>
-          </View>
-        </Reveal>
-
-        {/* Daily check-in — "I read today" streak saver */}
-        <Reveal index={3}>
-          <ReadTodayCard
-            readDates={readDates}
-            readToday={readToday}
-            streak={data.streak}
-            activeBook={data.activeBook}
-            onLog={() => router.push('/(modals)/read-today' as Href)}
-          />
-        </Reveal>
-
-        {/* 2 — Shelf Builder (level / XP) */}
-        <Reveal index={4}>
-          <Card padded style={styles.levelCard}>
-            <LevelNameBadge levelName={data.user.levelName} context="home" />
-            <View style={styles.xpWrap}>
-              <ProgressBar
-                value={data.user.totalXp - data.prevLevelXp}
-                max={Math.max(1, data.xpToNextLevel - data.prevLevelXp)}
-                height={6}
-                accent={PALETTE.gold}
-              />
-              <Text style={[styles.xpText, { color: t.textSec }]}>
-                {data.user.totalXp.toLocaleString()} XP · Level {data.user.level}
-              </Text>
-            </View>
-          </Card>
-        </Reveal>
-
-        {/* 3 — Continue reading */}
-        <Reveal index={4}>
           {data.activeBook ? (
             <Card padded>
               <Text style={[styles.kicker, { color: t.textSec }]}>CONTINUE READING</Text>
@@ -445,13 +363,15 @@ export default function Home() {
             </Card>
           ) : (
             <Card padded style={styles.emptyActive}>
-              <Q expression="shrug" size={88} />
+              <Q expression={emptyQ} size={88} />
               <Text style={[styles.emptyText, { color: t.textSec }]}>
                 No active book. Add one from your library to start a session.
               </Text>
               <PressBlock
                 onPress={() => router.push('/(modals)/add-book' as Href)}
                 accessibilityLabel="Add a book"
+                emphasis="primary"
+                radius={RADIUS.lg}
                 style={[styles.emptyCta, { backgroundColor: t.accent, borderColor: t.border }]}
               >
                 <Ionicons name="add" size={18} color={t.onAccent} />
@@ -461,8 +381,53 @@ export default function Home() {
           )}
         </Reveal>
 
-        {/* 4 — Up next (TBR) */}
+        {/* 3 — Daily check-in: the week strip + "I read today" streak saver */}
+        <Reveal index={3}>
+          <ReadTodayCard
+            readDates={readDates}
+            readToday={readToday}
+            streak={data.streak}
+            activeBook={data.activeBook}
+            onLog={() => router.push('/(modals)/read-today' as Href)}
+          />
+        </Reveal>
+
+        {/* 4 — Reading stats (tinted blocks; almost-there lives in the hero + challenges) */}
+        <Reveal index={4}>
+          <View style={styles.section}>
+            <SectionHeader
+              title="Your reading"
+              actionLabel="All stats"
+              onAction={() => router.push('/(tabs)/stats' as Href)}
+            />
+            <View style={styles.statBlocks}>
+              <StatBlock icon="reader-outline" art="accent" tint={t.accentMuted} color={t.accentText} value={stats.lifetimePages.toLocaleString()} label="PAGES" t={t} />
+              <StatBlock icon="time-outline" art="ember" tint={t.emberMuted} color={t.ember} value={`${stats.lifetimeHours}h`} label="READ" t={t} />
+              <StatBlock icon="checkmark-done-outline" art="gold" tint={t.goldMuted} color={t.gold} value={`${stats.booksFinished}`} label="BOOKS" t={t} />
+            </View>
+          </View>
+        </Reveal>
+
+        {/* 5 — Shelf Builder (level / XP) */}
         <Reveal index={5}>
+          <Card padded style={styles.levelCard}>
+            <LevelNameBadge levelName={data.user.levelName} context="home" />
+            <View style={styles.xpWrap}>
+              <ProgressBar
+                value={data.user.totalXp - data.prevLevelXp}
+                max={Math.max(1, data.xpToNextLevel - data.prevLevelXp)}
+                height={6}
+                accent={PALETTE.gold}
+              />
+              <Text style={[styles.xpText, { color: t.textSec }]}>
+                {data.user.totalXp.toLocaleString()} XP · Level {data.user.level}
+              </Text>
+            </View>
+          </Card>
+        </Reveal>
+
+        {/* 6 — Up next (TBR) */}
+        <Reveal index={6}>
           <View style={styles.section}>
             <SectionHeader
               title="Up next"
@@ -497,9 +462,9 @@ export default function Home() {
           </View>
         </Reveal>
 
-        {/* 5 — Recent sessions */}
+        {/* 7 — Recent sessions */}
         {recentSessions.length > 0 ? (
-          <Reveal index={6}>
+          <Reveal index={7}>
             <View style={styles.section}>
               <SectionHeader
                 title="Recent sessions"
@@ -508,57 +473,26 @@ export default function Home() {
               />
               <View style={styles.sessionList}>
                 {recentSessions.map((s) => (
-                  <RecentSessionRow
-                    key={s.id}
-                    session={s}
-                    book={bookByUserBookId.get(s.userBookId)}
-                    onPress={() => openSession(s)}
-                    t={t}
-                  />
+                  <SessionRow key={s.id} session={s} book={bookByUserBookId.get(s.userBookId)} />
                 ))}
               </View>
             </View>
           </Reveal>
         ) : null}
 
-        {/* 6 — Reviews */}
-        {featured ? (
-          <Reveal index={7}>
+        {/* 8 — Challenges (hidden when there's nothing to chase) */}
+        {challenges.length > 0 ? (
+          <Reveal index={recentSessions.length > 0 ? 8 : 7}>
             <View style={styles.section}>
-              <SectionHeader
-                title="What readers are saying"
-                actionLabel="Read more"
-                onAction={() => router.push(`/(tabs)/library/${featured.book.id}` as Href)}
-              />
+              <SectionHeader title="Challenges" />
               <Carousel>
-                {featured.reviews.slice(0, 4).map((r) => (
-                  <ReviewQuoteCard
-                    key={r.id}
-                    bookTitle={featured.book.book.title}
-                    coverUrl={featured.book.book.coverUrl}
-                    format={featured.book.format}
-                    rating={r.rating}
-                    body={r.body ?? ''}
-                    author={r.userName ?? 'A reader'}
-                    onPress={() => router.push(`/(tabs)/library/${featured.book.id}` as Href)}
-                  />
+                {challenges.map((c, i) => (
+                  <ChallengeCard key={i} {...c} />
                 ))}
               </Carousel>
             </View>
           </Reveal>
         ) : null}
-
-        {/* 7 — Challenges */}
-        <Reveal index={8}>
-          <View style={styles.section}>
-            <SectionHeader title="Challenges" />
-            <Carousel>
-              {challenges.map((c, i) => (
-                <ChallengeCard key={i} {...c} />
-              ))}
-            </Carousel>
-          </View>
-        </Reveal>
       </ScrollView>
       <RefreshingOverlay refreshing={refreshing} top={insets.top + 8} />
     </ScreenBackground>
@@ -598,43 +532,6 @@ function StatBlock({
   );
 }
 
-// Compact recent-session row for the home preview (taps into the session detail).
-function RecentSessionRow({
-  session,
-  book,
-  onPress,
-  t,
-}: {
-  session: ReadingSession;
-  book?: UserBook;
-  onPress: () => void;
-  t: ReturnType<typeof useTheme>;
-}) {
-  const isAudio = session.format === 'audiobook';
-  const minutes = Math.max(1, Math.round(session.durationSeconds / 60));
-  const primary = isAudio
-    ? `${session.minutesListened ?? minutes} min listened`
-    : `${session.pagesRead ?? 0} ${(session.pagesRead ?? 0) === 1 ? 'page' : 'pages'} · ${minutes} min`;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${book?.book.title ?? 'A book'}, ${primary}`}
-      style={({ pressed }) => [styles.sessionRow, { borderColor: t.border, backgroundColor: t.bgSec }, pressed && styles.pressed]}
-    >
-      <View style={[styles.sessionCoverFrame, { borderColor: t.border }]}>
-        <BookCover url={book?.book.coverUrl ?? null} title={book?.book.title ?? 'Book'} format={session.format} width={34} />
-      </View>
-      <View style={styles.sessionInfo}>
-        <Text style={[styles.sessionTitle, { color: t.text }]} numberOfLines={1}>{book?.book.title ?? 'A book'}</Text>
-        <Text style={[styles.sessionStats, { color: t.textSec }]} numberOfLines={1}>{primary}</Text>
-      </View>
-      {session.isPersonalBest ? <AppIcon name="trophy" tint="gold" size={14} /> : null}
-      <Ionicons name="chevron-forward" size={16} color={t.textTer} />
-    </Pressable>
-  );
-}
-
 // Edge-to-edge horizontal scroller that aligns its first item with the page
 // gutter while letting cards bleed off the right edge.
 function Carousel({ children }: { children: React.ReactNode }) {
@@ -651,10 +548,18 @@ function Carousel({ children }: { children: React.ReactNode }) {
 }
 
 function StartButton({ onPress }: { onPress: () => void }) {
+  const t = useTheme();
   return (
-    <PressBlock onPress={onPress} accessibilityLabel="Start a reading session" containerStyle={styles.startBtnSpacing} style={styles.startBtn}>
-      <Ionicons name="play" size={20} color={PALETTE.onAccent} />
-      <Text style={styles.startBtnText}>START READING</Text>
+    <PressBlock
+      onPress={onPress}
+      accessibilityLabel="Start a reading session"
+      emphasis="primary"
+      radius={RADIUS.lg}
+      containerStyle={styles.startBtnSpacing}
+      style={[styles.startBtn, { backgroundColor: t.accent, borderColor: t.border }]}
+    >
+      <Ionicons name="play" size={20} color={t.onAccent} />
+      <Text style={[styles.startBtnText, { color: t.onAccent }]}>START READING</Text>
     </PressBlock>
   );
 }
@@ -685,12 +590,13 @@ function HomeSkeleton({ topInset }: { topInset: number }) {
         <Skeleton width={42} height={42} radius={14} />
       </View>
       <Skeleton width="100%" height={150} radius={RADIUS.card} />
-      <Skeleton width="100%" height={84} radius={RADIUS.card} />
       <Skeleton width="100%" height={196} radius={RADIUS.card} />
+      <Skeleton width="100%" height={150} radius={RADIUS.card} />
       <Skeleton width={150} height={24} />
       <View style={styles.skelRow}>
-        <Skeleton width={172} height={150} radius={RADIUS.card} />
-        <Skeleton width={172} height={150} radius={RADIUS.card} />
+        <Skeleton width={0} height={96} radius={RADIUS.md} style={styles.skelTile} />
+        <Skeleton width={0} height={96} radius={RADIUS.md} style={styles.skelTile} />
+        <Skeleton width={0} height={96} radius={RADIUS.md} style={styles.skelTile} />
       </View>
     </ScrollView>
   );
@@ -699,7 +605,8 @@ function HomeSkeleton({ topInset }: { topInset: number }) {
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 18, gap: 18 },
   skelHeaderText: { flex: 1, gap: 6 },
-  skelRow: { flexDirection: 'row', gap: 12 },
+  skelRow: { flexDirection: 'row', gap: 10 },
+  skelTile: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatar: { width: 46, height: 46, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarImg: { width: '100%', height: '100%' },
@@ -708,26 +615,8 @@ const styles = StyleSheet.create({
   greeting: { fontFamily: FONTS.uiSemiBold, fontSize: 11, letterSpacing: 1.6, textTransform: 'uppercase' },
   name: { fontFamily: FONTS.serif, fontSize: 33, lineHeight: 37 },
   iconBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
-  atRisk: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  atRiskText: { flex: 1, fontFamily: FONTS.uiSemiBold, fontSize: 14, lineHeight: 19 },
 
-  // Streak + stats bento
-  firstRow: { flexDirection: 'row', gap: 14, alignItems: 'stretch' },
-  streakCell: {
-    width: 92,
-    borderWidth: BORDER_WIDTH,
-    borderRadius: RADIUS.md,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    ...SHADOW.sm,
-  },
-  cellLabel: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1, marginBottom: 2 },
-  streakFlame: { width: 32, height: 32 },
-  streakCount: { fontFamily: FONTS.uiBold, fontSize: 30, lineHeight: 34, fontVariant: ['tabular-nums'], marginTop: 2 },
-  streakUnit: { fontFamily: FONTS.uiMedium, fontSize: 12 },
-  statsCell: { flex: 1, justifyContent: 'center', gap: 14 },
+  // Stat tiles
   statBlocks: { flexDirection: 'row', gap: 10 },
   statBlock: {
     flex: 1,
@@ -756,31 +645,25 @@ const styles = StyleSheet.create({
   bookAuthor: { fontFamily: FONTS.uiRegular, fontSize: 13 },
   bookProgress: { gap: 5, marginTop: 8 },
   pageText: { fontFamily: FONTS.uiMedium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  // Primary CTAs match PrimaryButton: 52 tall, thick ink border, lg radius.
   startBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 54,
-    borderRadius: RADIUS.md,
+    minHeight: 52,
+    borderRadius: RADIUS.lg,
     borderWidth: BORDER_WIDTH_THICK,
-    borderColor: INK,
-    backgroundColor: PALETTE.accent,
   },
   startBtnSpacing: { marginTop: 16 },
-  startBtnText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, color: PALETTE.onAccent, ...NO_FONT_PAD },
+  startBtnText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, ...NO_FONT_PAD },
   emptyActive: { gap: 14, alignItems: 'center' },
   emptyText: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  emptyCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20, height: 46, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK },
+  emptyCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20, minHeight: 52, borderRadius: RADIUS.lg, borderWidth: BORDER_WIDTH_THICK },
   emptyCtaText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
 
   section: { gap: 14 },
   sessionList: { gap: 8 },
-  sessionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: RADIUS.md, borderWidth: 2 },
-  sessionCoverFrame: { borderWidth: 2, borderRadius: RADIUS.md },
-  sessionInfo: { flex: 1, gap: 2 },
-  sessionTitle: { fontFamily: FONTS.uiBold, fontSize: 14 },
-  sessionStats: { fontFamily: FONTS.mono, fontSize: 11 },
   carousel: { marginHorizontal: -18 },
   // A horizontal ScrollView clips vertical overflow, and these cards carry
   // SHADOW.card — a 4px offset that sits OUTSIDE their layout box — plus a pressed
@@ -795,7 +678,7 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96 / 0.66,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
+    borderWidth: BORDER_WIDTH,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',

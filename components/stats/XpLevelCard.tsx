@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, PALETTE } from '@/theme/tokens';
+import { FONTS, FONT_SIZE, PALETTE } from '@/theme/tokens';
 import { LevelName } from '@/services/types';
 import { Card } from '@/components/shared/Card';
 import { ProgressBar } from '@/components/shared/ProgressBar';
@@ -12,11 +12,13 @@ interface XpLevelCardProps {
   totalXp: number;
   prevLevelXp: number;
   xpToNextLevel: number; // absolute total XP at which the next level unlocks
+  /** Off where the screen already shows the LevelNameBadge (Profile's identity row). */
+  showLevelName?: boolean;
 }
 
 // Identity + XP progress (blueprint #5). The level name is read-only identity;
 // the bar shows progress within the current level toward the next.
-export function XpLevelCard({ levelName, level, totalXp, prevLevelXp, xpToNextLevel }: XpLevelCardProps) {
+export function XpLevelCard({ levelName, level, totalXp, prevLevelXp, xpToNextLevel, showLevelName = true }: XpLevelCardProps) {
   const t = useTheme();
   const span = Math.max(1, xpToNextLevel - prevLevelXp);
   const into = Math.max(0, totalXp - prevLevelXp);
@@ -25,7 +27,7 @@ export function XpLevelCard({ levelName, level, totalXp, prevLevelXp, xpToNextLe
   return (
     <Card glow padded style={styles.card}>
       <View style={styles.head}>
-        <LevelNameBadge levelName={levelName} context="home" />
+        {showLevelName ? <LevelNameBadge levelName={levelName} context="home" /> : null}
         <Text style={[styles.level, { color: t.textSec }]}>LEVEL {level}</Text>
       </View>
 
@@ -45,8 +47,8 @@ export function XpLevelCard({ levelName, level, totalXp, prevLevelXp, xpToNextLe
 const styles = StyleSheet.create({
   card: { gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  level: { fontFamily: FONTS.monoBold, fontSize: 12, letterSpacing: 0.5 },
+  level: { fontFamily: FONTS.monoBold, fontSize: FONT_SIZE.sm, letterSpacing: 0.5 },
   xp: { fontFamily: FONTS.monoBold, fontSize: 34, fontVariant: ['tabular-nums'] },
-  xpUnit: { fontFamily: FONTS.monoMedium, fontSize: 18 },
-  caption: { fontFamily: FONTS.mono, fontSize: 12, letterSpacing: 0.3 },
+  xpUnit: { fontFamily: FONTS.monoMedium, fontSize: FONT_SIZE.lg },
+  caption: { fontFamily: FONTS.mono, fontSize: FONT_SIZE.sm, letterSpacing: 0.3 },
 });

@@ -16,7 +16,7 @@ import * as Haptics from 'expo-haptics';
 import { CENTER_COLUMN } from '@/theme/layout';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, RADIUS } from '@/theme/tokens';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 
 const FRAME = 248;
 

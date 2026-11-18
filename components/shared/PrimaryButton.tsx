@@ -1,4 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { ComponentProps } from 'react';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -9,16 +10,26 @@ import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD } from '@/theme/tokens';
 import { glide, DURATION, EASE } from '@/theme/motion';
+import { AppIcon } from '@/components/shared/AppIcon';
 
 interface PrimaryButtonProps {
   label: string;
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
-  variant?: 'primary' | 'ghost';
+  /** `secondary` is the bordered cream block that sits under a primary CTA.
+   *  `ghost` is the old name for it, kept so existing callers don't break. */
+  variant?: 'primary' | 'secondary' | 'ghost';
+  /** lg (52) is the screen's main action; md (48) for a secondary beside it. */
+  size?: 'md' | 'lg';
+  /** Leading glyph. On the coral fill it asks AppIcon for the ink-painted art. */
+  icon?: ComponentProps<typeof AppIcon>['name'];
+  /** Defaults to `label`. */
+  accessibilityLabel?: string;
 }
 
 const OFFSET = 4; // hard-shadow depth (px) the button presses into
+const HEIGHT = { md: 48, lg: 52 } as const;
 
 // The hard shadow sits OUTSIDE the face (down-right by `offset`), so the block's
 // visual extent is bigger than the face. If that extra lives outside the
@@ -28,16 +39,19 @@ const OFFSET = 4; // hard-shadow depth (px) the button presses into
 // outer wrapper keeps the whole block inside its own box, so no scroller can cut
 // it, here or anywhere else it's used.
 //
-// Neubrutalist CTA. Flat accent fill, thick ink border, SHARP corners, and a
-// hard offset shadow rendered as a solid ink block behind it. On press the
-// button translates into its shadow (the shadow fades) for a tactile "stamp"
-// feel. Ghost variant is a bordered transparent block, no shadow.
+// Paper & Ink CTA. Flat coral fill, thick ink border, softly rounded corners
+// (RADIUS.lg), and a hard offset ink shadow behind it. On press the button
+// translates into its shadow (the shadow fades) for a tactile "stamp" feel.
+// The secondary variant is the same block in cream with ink text.
 export function PrimaryButton({
   label,
   onPress,
   loading = false,
   disabled = false,
   variant = 'primary',
+  size = 'lg',
+  icon,
+  accessibilityLabel,
 }: PrimaryButtonProps) {
   const t = useTheme();
   const reduceMotion = useReducedMotion();
@@ -46,6 +60,7 @@ export function PrimaryButton({
   const isDisabled = disabled || loading;
   const isPrimary = variant === 'primary';
   const showShadow = !isDisabled;
+  const fg = isPrimary ? t.onAccent : t.text;
 
   const moveStyle = useAnimatedStyle(() => ({
     transform: [
@@ -88,11 +103,11 @@ export function PrimaryButton({
           onPressOut={onPressOut}
           disabled={isDisabled}
           accessibilityRole="button"
-          accessibilityLabel={label}
+          accessibilityLabel={accessibilityLabel ?? label}
           accessibilityState={{ disabled: isDisabled, busy: loading }}
           style={[
             styles.button,
-            { borderColor: t.border },
+            { minHeight: HEIGHT[size], borderColor: t.border },
             isPrimary
               ? { backgroundColor: t.accent }
               : { backgroundColor: t.bgSec },
@@ -100,19 +115,14 @@ export function PrimaryButton({
           ]}
         >
           <View style={styles.content}>
-            {loading && (
-              <ActivityIndicator
-                size="small"
-                color={isPrimary ? t.onAccent : t.text}
-                style={styles.spinner}
-              />
-            )}
-            <Text
-              style={[
-                styles.label,
-                { color: isPrimary ? t.onAccent : t.text },
-              ]}
-            >
+            {loading ? (
+              <ActivityIndicator size="small" color={fg} />
+            ) : icon ? (
+              // onAccent is ink in both themes, so the ink-painted art is safe on
+              // coral; the cream block's ink flips in dark mode, so it stays a glyph.
+              <AppIcon name={icon} tint={isPrimary ? 'ink' : undefined} size={18} color={fg} />
+            ) : null}
+            <Text style={[styles.label, { color: fg }]}>
               {label.toUpperCase()}
             </Text>
           </View>
@@ -128,15 +138,13 @@ const styles = StyleSheet.create({
   stack: { position: 'relative' },
   shadowBlock: { position: 'absolute', top: OFFSET, left: OFFSET, right: -OFFSET, bottom: -OFFSET, borderRadius: RADIUS.lg },
   button: {
-    minHeight: 52,
     borderRadius: RADIUS.lg,
     borderWidth: BORDER_WIDTH_THICK,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
-  content: { flexDirection: 'row', alignItems: 'center' },
-  spinner: { marginRight: 8 },
+  content: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   label: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, ...NO_FONT_PAD },
   disabled: { opacity: 0.45 },
 });

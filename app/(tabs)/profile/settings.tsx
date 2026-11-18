@@ -26,7 +26,7 @@ import { NotificationSettings, ThemePref, UserProfile } from '@/services/types';
 import { registerForPushNotifications } from '@/lib/notifications';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { Card } from '@/components/shared/Card';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { Reveal } from '@/components/shared/Reveal';
 import { ScreenHeader } from '@/components/shared/ScreenHeader';
 

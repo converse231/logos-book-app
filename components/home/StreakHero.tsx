@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { FONTS, INK, PALETTE, RADIUS, BORDER_WIDTH_THICK, SHADOW } from '@/theme/tokens';
 import { useTourTarget } from '@/components/tour/TourProvider';
@@ -14,7 +13,7 @@ import { EmberField, streakIntensity, type EmberFieldHandle } from '@/components
 // ThemeTokens — text colour is per-variant (ink on light scenes, cream on dark).
 export type StreakVariant =
   | 'start' | 'day1' | 'building' | 'week' | 'month'
-  | 'hundred' | 'legend' | 'atRisk' | 'broken' | 'night'
+  | 'hundred' | 'legend' | 'atRisk' | 'night'
   | 'nudge' | 'almostThere' | 'personalBest' | 'comebackWin' | 'earlyBird'
   | 'ghost' | 'lastChance' | 'frozen' | 'perfectWeek' | 'milestoneDay';
 
@@ -26,38 +25,38 @@ interface VariantSpec {
   msg: string;
 }
 
+// Copy is calm and specific — a reading journal keeping score, not a coach
+// shouting. Budget: at most two "!" across the whole set.
 const VARIANTS: Record<StreakVariant, VariantSpec> = {
-  start:    { img: require('@/assets/streak-hero/start.webp'),    tone: 'light', msg: 'Start your streak' },
-  day1:     { img: require('@/assets/streak-hero/day1.webp'),     tone: 'light', msg: 'Nice start!' },
-  building: { img: require('@/assets/streak-hero/building.webp'), tone: 'light', msg: "It's catching!" },
-  week:     { img: require('@/assets/streak-hero/week.webp'),     tone: 'light', msg: 'On a roll!' },
-  month:    { img: require('@/assets/streak-hero/month.webp'),    tone: 'dark',  msg: 'Unstoppable!' },
-  hundred:  { img: require('@/assets/streak-hero/hundred.webp'),  tone: 'dark',  msg: 'Incredible!' },
-  legend:   { img: require('@/assets/streak-hero/legend.webp'),   tone: 'dark',  msg: 'Legendary!' },
-  atRisk:   { img: require('@/assets/streak-hero/atRisk.webp'),   tone: 'dark',  msg: 'Save your streak!' },
-  broken:   { img: require('@/assets/streak-hero/broken.webp'),   tone: 'dark',  msg: 'Comeback time' },
-  night:    { img: require('@/assets/streak-hero/night.webp'),    tone: 'dark',  msg: "You're set for today" },
-  nudge:        { img: require('@/assets/streak-hero/nudge.webp'),        tone: 'light', msg: 'Keep it going!' },
-  almostThere:  { img: require('@/assets/streak-hero/almostThere.webp'),  tone: 'light', msg: 'So close!' },
-  personalBest: { img: require('@/assets/streak-hero/personalBest.webp'), tone: 'light', msg: 'Personal best!' },
-  comebackWin:  { img: require('@/assets/streak-hero/comebackWin.webp'),  tone: 'dark',  msg: 'Streak restored!' },
-  earlyBird:    { img: require('@/assets/streak-hero/earlyBird.webp'),    tone: 'light', msg: 'Early bird!' },
-  ghost:        { img: require('@/assets/streak-hero/ghost.webp'),        tone: 'dark',  msg: 'We miss you' },
-  lastChance:   { img: require('@/assets/streak-hero/lastChance.webp'),   tone: 'dark',  msg: 'Last chance!' },
-  frozen:       { img: require('@/assets/streak-hero/frozen.webp'),       tone: 'dark',  msg: 'Streak frozen' },
-  perfectWeek:  { img: require('@/assets/streak-hero/perfectWeek.webp'),  tone: 'dark',  msg: 'Perfect week!' },
-  milestoneDay: { img: require('@/assets/streak-hero/milestoneDay.webp'), tone: 'light', msg: 'Milestone!' },
+  start:    { img: require('@/assets/streak-hero/start.webp'),    tone: 'light', msg: 'Page one awaits' },
+  day1:     { img: require('@/assets/streak-hero/day1.webp'),     tone: 'light', msg: 'The spine is cracked.' },
+  building: { img: require('@/assets/streak-hero/building.webp'), tone: 'light', msg: 'A habit, taking root.' },
+  week:     { img: require('@/assets/streak-hero/week.webp'),     tone: 'light', msg: 'Chapters stacking up.' },
+  month:    { img: require('@/assets/streak-hero/month.webp'),    tone: 'dark',  msg: 'Bound to the habit.' },
+  hundred:  { img: require('@/assets/streak-hero/hundred.webp'),  tone: 'dark',  msg: 'A hundred days in ink.' },
+  legend:   { img: require('@/assets/streak-hero/legend.webp'),   tone: 'dark',  msg: 'A year, cover to cover.' },
+  atRisk:   { img: require('@/assets/streak-hero/atRisk.webp'),   tone: 'dark',  msg: 'One page keeps it alive.' },
+  night:    { img: require('@/assets/streak-hero/night.webp'),    tone: 'dark',  msg: 'Done for today. Sleep well.' },
+  nudge:        { img: require('@/assets/streak-hero/nudge.webp'),        tone: 'light', msg: "Today's page is waiting." },
+  almostThere:  { img: require('@/assets/streak-hero/almostThere.webp'),  tone: 'light', msg: 'A milestone, pages away.' },
+  personalBest: { img: require('@/assets/streak-hero/personalBest.webp'), tone: 'light', msg: 'Your longest run yet!' },
+  comebackWin:  { img: require('@/assets/streak-hero/comebackWin.webp'),  tone: 'dark',  msg: 'Streak restored.' },
+  earlyBird:    { img: require('@/assets/streak-hero/earlyBird.webp'),    tone: 'light', msg: 'Read before breakfast.' },
+  ghost:        { img: require('@/assets/streak-hero/ghost.webp'),        tone: 'dark',  msg: 'Your place is saved' },
+  lastChance:   { img: require('@/assets/streak-hero/lastChance.webp'),   tone: 'dark',  msg: 'One page before midnight.' },
+  frozen:       { img: require('@/assets/streak-hero/frozen.webp'),       tone: 'dark',  msg: 'Streak held.' },
+  perfectWeek:  { img: require('@/assets/streak-hero/perfectWeek.webp'),  tone: 'dark',  msg: 'Seven days. A week of pages.' },
+  milestoneDay: { img: require('@/assets/streak-hero/milestoneDay.webp'), tone: 'light', msg: 'A milestone, inked.' },
 };
 
 // State → variant (persistent home states only). Urgent first, then lapsed/near-
 // milestone, then daily nudge, then cozy time-of-day, then tier by length.
 // personalBest / comebackWin / frozen / perfectWeek / milestoneDay are "moment"
-// celebrations fired from their events (session-complete, comeback, freeze) — they
+// celebrations meant for their events (session-complete, restore, freeze) — they
 // live in VARIANTS but the persistent selector never auto-picks them.
 export function pickStreakVariant(args: {
   currentStreak: number;
   isAtRisk: boolean;
-  hasComeback: boolean;
   hasEverRead: boolean;
   almostThere: boolean;
   readToday: boolean;
@@ -69,7 +68,6 @@ export function pickStreakVariant(args: {
 
   // Urgent states win; at-risk escalates to "last chance" late at night.
   if (args.isAtRisk) return night ? 'lastChance' : 'atRisk';
-  if (args.hasComeback) return 'broken';
 
   // Streak at 0: a lapsed reader gets the wistful ghost; a brand-new one, the start.
   if (d <= 0) return args.hasEverRead ? 'ghost' : 'start';
@@ -96,35 +94,30 @@ export function pickStreakVariant(args: {
 interface StreakHeroProps {
   currentStreak: number;
   isAtRisk: boolean;
-  hasComeback: boolean;
   hasEverRead: boolean;
   almostThere: boolean;
   readToday: boolean;
   onPress?: () => void;
-  /** Shows a 'View jar' pill in the banner when provided. */
-  onViewJar?: () => void;
 }
 
 export function StreakHero({
   currentStreak,
   isAtRisk,
-  hasComeback,
   hasEverRead,
   almostThere,
   readToday,
   onPress,
-  onViewJar,
 }: StreakHeroProps) {
   const tour = useTourTarget('streak', RADIUS.card);
   const hour = new Date().getHours();
-  const variant = pickStreakVariant({ currentStreak, isAtRisk, hasComeback, hasEverRead, almostThere, readToday, hour });
+  const variant = pickStreakVariant({ currentStreak, isAtRisk, hasEverRead, almostThere, readToday, hour });
   const spec = VARIANTS[variant];
   const dark = spec.tone === 'dark';
   const textColor = dark ? CREAM : INK;
 
-  // A count of 0 (fresh start, or a broken streak mid-comeback) reads sad — lead
-  // with the message instead of a big "0".
-  const showNumber = currentStreak > 0 && variant !== 'broken';
+  // A count of 0 (fresh start, or a lapsed streak) reads sad — lead with the
+  // message instead of a big "0".
+  const showNumber = currentStreak > 0;
 
   const scrim: [string, string, string] = dark
     ? ['transparent', 'rgba(12,9,7,0.18)', 'rgba(12,9,7,0.5)']
@@ -167,10 +160,8 @@ export function StreakHero({
         pointerEvents="none"
       />
 
-      {/* box-none, not none: the copy stays untouchable so the whole card is one
-          tap target, but the jar pill below it has to be able to receive one. */}
-      <View style={styles.overlay} pointerEvents="box-none">
-        <View style={styles.textCol} pointerEvents="box-none">
+      <View style={styles.overlay} pointerEvents="none">
+        <View style={styles.textCol}>
           {showNumber ? (
             <>
               <Text style={[styles.count, { color: textColor, textShadowColor: shadowColor }]}>
@@ -184,23 +175,6 @@ export function StreakHero({
           ) : (
             <Text style={[styles.msgLead, { color: textColor, textShadowColor: shadowColor }]}>{spec.msg}</Text>
           )}
-          {onViewJar ? (
-            <Pressable
-              onPress={onViewJar}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="View your firefly jar"
-              style={({ pressed }) => [
-                styles.jarPill,
-                { backgroundColor: dark ? 'rgba(12,8,24,0.44)' : 'rgba(255,252,244,0.72)',
-                  borderColor: dark ? 'rgba(255,238,200,0.5)' : 'rgba(36,30,25,0.28)' },
-                pressed && { opacity: 0.72 },
-              ]}
-            >
-              <Ionicons name="sparkles" size={12} color={textColor} />
-              <Text style={[styles.jarPillText, { color: textColor }]}>VIEW JAR</Text>
-            </Pressable>
-          ) : null}
         </View>
       </View>
     </Pressable>
@@ -225,11 +199,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   textCol: { alignItems: 'flex-end', maxWidth: '60%' },
-  jarPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 7,
-    paddingHorizontal: 10, height: 26, borderRadius: 999, borderWidth: 1,
-  },
-  jarPillText: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1 },
   count: {
     fontFamily: FONTS.monoBold,
     fontSize: 52,

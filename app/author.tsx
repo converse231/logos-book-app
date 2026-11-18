@@ -32,6 +32,7 @@ import { Q } from '@/components/shared/Q';
 import { Skeleton } from '@/components/shared/Skeleton';
 import { ErrorState } from '@/components/shared/ErrorState';
 import { Reveal } from '@/components/shared/Reveal';
+import { HeaderIconButton, HEADER_BUTTON } from '@/components/shared/ScreenHeader';
 
 // Author page. Reached from a book's author byline and from the Discover hub's
 // top-author tiles; replaces the old bare `inauthor:` grid, which showed a naked
@@ -178,15 +179,7 @@ export default function Author() {
       {/* Compact bar — always present so Back never scrolls away. The title fades
           in only once the hero name has left the viewport. */}
       <View style={[styles.bar, { paddingTop: insets.top + 6 }]}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          style={[styles.roundBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}
-        >
-          <Ionicons name="chevron-back" size={22} color={t.text} />
-        </Pressable>
+        <HeaderIconButton onPress={() => router.back()} />
         <Animated.Text numberOfLines={1} style={[styles.barTitle, { color: t.text }, barTitleStyle]}>
           {display}
         </Animated.Text>
@@ -551,12 +544,11 @@ const PORTRAIT = 74;
 
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingBottom: 10 },
-  roundBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   // Centred between the 42dp back button and a matching spacer, like the other
   // list headers. Small + uppercase: the real page title is the serif hero name,
   // this is only the scrolled-away echo of it.
   barTitle: { flex: 1, fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 0.3, textAlign: 'center', textTransform: 'uppercase', ...NO_FONT_PAD },
-  barSpacer: { width: 42 },
+  barSpacer: { width: HEADER_BUTTON },
 
   content: { paddingHorizontal: 18, gap: 18 },
 

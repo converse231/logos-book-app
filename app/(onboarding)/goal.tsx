@@ -5,7 +5,7 @@ import { FONTS, RADIUS } from '@/theme/tokens';
 import { TOTAL_STEPS, useOnboardingStore } from '@/stores/onboardingStore';
 import { useReadingProjection } from '@/hooks/useReadingProjection';
 import { OnboardingScaffold } from '@/components/onboarding/OnboardingScaffold';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { Stepper } from '@/components/onboarding/Stepper';
 import { GoalProjectionCard } from '@/components/onboarding/GoalProjectionCard';
 

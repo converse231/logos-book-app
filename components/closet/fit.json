@@ -1,0 +1,81 @@
+{
+  "_comment": "Closet geometry, in base-neutral's 440x660 pixel space. Read by components/closet (the app) AND scripts/check-closet-fit.js (renders every item on Q for review). Each slot is a box the item is fitted INTO (contain), placed at the anchor: align 'bottom' = anchor is the box's bottom-centre (a hat sits ON the head), 'top' = top-centre (a scarf hangs FROM the chin), 'center' = centre. Per-item: dx/dy/rotate in base px/deg, scale multiplies the slot box.",
+  "slots": {
+    "body": {
+      "x": 210,
+      "y": 398,
+      "w": 196,
+      "h": 196,
+      "align": "center",
+      "z": 2
+    },
+    "neck": {
+      "x": 212,
+      "y": 288,
+      "w": 168,
+      "h": 140,
+      "align": "top",
+      "z": 3
+    },
+    "glasses": {
+      "x": 214,
+      "y": 212,
+      "w": 236,
+      "h": 110,
+      "align": "center",
+      "z": 5
+    },
+    "hat": {
+      "x": 212,
+      "y": 136,
+      "w": 200,
+      "h": 150,
+      "align": "bottom",
+      "z": 6
+    }
+  },
+  "items": {
+    "hat-beret": {
+      "scale": 1.12,
+      "dy": 14,
+      "dx": 6,
+      "rotate": -8
+    },
+    "hat-beanie": {
+      "scale": 1.08,
+      "dy": 22
+    },
+    "hat-teacup": {
+      "scale": 1.3,
+      "dy": 30
+    },
+    "hat-midnight": {
+      "scale": 1.25,
+      "dy": 16
+    },
+    "hat-bookstack": {
+      "scale": 1.28,
+      "dy": 30
+    },
+    "hat-laurel": {
+      "scale": 1.22,
+      "dy": 36
+    },
+    "glasses-round": {},
+    "glasses-stars": {},
+    "glasses-monocle": {
+      "scale": 1.12,
+      "dx": 54,
+      "dy": 16
+    },
+    "neck-bowtie": {},
+    "neck-scarf": {
+      "scale": 1.22,
+      "dy": -4
+    },
+    "neck-pendant": {},
+    "body-vest": {},
+    "body-apron": {},
+    "body-overalls": {}
+  }
+}

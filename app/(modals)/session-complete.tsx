@@ -10,16 +10,18 @@ import Animated, {
   withDelay,
   useReducedMotion,
 } from 'react-native-reanimated';
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from '@/components/shared/AppIcon';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD } from '@/theme/tokens';
+import { FONTS, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD } from '@/theme/tokens';
 import { CENTER_COLUMN_FILL } from '@/theme/layout';
 import { glide, DURATION, HERO_FROM, EASE } from '@/theme/motion';
 import { useApi } from '@/services/ApiContext';
 import { useSessionStore } from '@/stores/sessionStore';
 import { celebrationFor } from '@/lib/sessionCelebration';
+import { markLevelSeen } from '@/lib/levelCelebration';
+import { markBadgesSeen, setPendingBadges } from '@/lib/badgeCelebration';
 import { Confetti } from '@/components/shared/Confetti';
-import { PressBlock } from '@/components/shared/PressBlock';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { ReadingInsightCard } from '@/components/session/ReadingInsightCard';
 import { Q } from '@/components/shared/Q';
 
@@ -90,19 +92,33 @@ export default function SessionComplete() {
 
     // Level-up is the one thing still allowed to take the screen. Streak milestones
     // celebrate on Home (see lib/streakCelebration) so they can't stack here.
+    // Marked seen as it is shown, so Home's catch-all (lib/levelCelebration) does
+    // not celebrate the same level a second time on the way back.
     const escalate = result.leveledUp
-      ? setTimeout(
-          () =>
-            router.push(
-              `/(modals)/level-up?level=${result.level}&name=${encodeURIComponent(result.levelName)}` as Href
-            ),
-          650
-        )
+      ? setTimeout(() => {
+          markLevelSeen(result.level);
+          router.push(
+            `/(modals)/level-up?level=${result.level}&name=${encodeURIComponent(result.levelName)}` as Href
+          );
+        }, 650)
       : null;
-    const i = result.insight && !result.leveledUp ? setTimeout(() => setShowInsight(true), 2000) : null;
+    // New badges get their own screen when nothing bigger took this one. After a
+    // level-up they are left unmarked, and Home plays them on the way back.
+    const badges = !result.leveledUp && result.newBadges.length > 0
+      ? setTimeout(() => {
+          setPendingBadges(result.newBadges);
+          markBadgesSeen(result.newBadges.map((b) => b.id));
+          router.push('/(modals)/badge-unlocked' as Href);
+        }, 650)
+      : null;
+    const i =
+      result.insight && !result.leveledUp && result.newBadges.length === 0
+        ? setTimeout(() => setShowInsight(true), 2000)
+        : null;
     return () => {
       clearTimeout(c);
       if (escalate) clearTimeout(escalate);
+      if (badges) clearTimeout(badges);
       if (i) clearTimeout(i);
     };
   }, [result, router, reduce, pop]);
@@ -215,7 +231,7 @@ export default function SessionComplete() {
           </View>
           {badge ? (
             <View style={[styles.ticketFoot, { borderTopColor: t.textTer }]}>
-              <Ionicons name="ribbon" size={15} color={t.gold} />
+              <AppIcon name="ribbon" tint="gold" size={15} color={t.gold} />
               <Text style={[styles.ticketFootText, { color: t.text }]} numberOfLines={1}>
                 Achievement unlocked — {badge.name}
               </Text>
@@ -227,23 +243,15 @@ export default function SessionComplete() {
           entering={reduce ? undefined : FadeIn.delay(d(520)).duration(380).easing(EASE.out)}
           style={[styles.actions, { paddingBottom: insets.bottom + 14 }]}
         >
-          <PressBlock
-            emphasis="primary"
-            onPress={finish}
-            haptic="light"
-            accessibilityLabel="Finish"
-            style={[styles.primary, { backgroundColor: t.accent, borderColor: INK }]}
-          >
-            <Text style={styles.primaryText}>FINISH</Text>
-          </PressBlock>
-          <PressBlock
+          <PrimaryButton label="Finish" onPress={finish} />
+          <PrimaryButton
+            label="Share your card"
+            icon="share-social"
+            variant="secondary"
+            size="md"
             onPress={share}
             accessibilityLabel="Share your reading card"
-            style={[styles.secondary, { backgroundColor: t.bgSec, borderColor: t.border }]}
-          >
-            <Ionicons name="share-social" size={17} color={t.text} />
-            <Text style={[styles.secondaryText, { color: t.text }]}>SHARE YOUR CARD</Text>
-          </PressBlock>
+          />
         </Animated.View>
       </View>
 
@@ -333,14 +341,4 @@ const styles = StyleSheet.create({
   ticketFootText: { flex: 1, fontFamily: FONTS.uiBold, fontSize: 12.5, letterSpacing: 0.2 },
 
   actions: { paddingTop: 14, gap: 10 },
-  primary: {
-    minHeight: 54, alignItems: 'center', justifyContent: 'center',
-    borderWidth: BORDER_WIDTH_THICK, borderRadius: RADIUS.md,
-  },
-  primaryText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, color: PALETTE.onAccent, ...NO_FONT_PAD },
-  secondary: {
-    minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    borderWidth: BORDER_WIDTH_THICK, borderRadius: RADIUS.md,
-  },
-  secondaryText: { fontFamily: FONTS.uiBold, fontSize: 13, letterSpacing: 0.8 },
 });

@@ -9,13 +9,13 @@ import {
 } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, RADIUS } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { PasswordInput } from '@/components/shared/PasswordInput';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
+import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
 import { useEnterApp } from '@/components/navigation/enterApp';
@@ -89,15 +89,7 @@ export default function SignIn() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Pressable
-            onPress={() => router.back()}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            style={[styles.backBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}
-          >
-            <Ionicons name="chevron-back" size={22} color={t.text} />
-          </Pressable>
+          <HeaderIconButton onPress={() => router.back()} />
 
           <View style={styles.header}>
             <Text style={[styles.title, { color: t.text }]}>WELCOME BACK</Text>
@@ -188,7 +180,6 @@ export default function SignIn() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { flexGrow: 1, paddingHorizontal: 24, gap: 28 },
-  backBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   header: { gap: 10 },
   title: { fontFamily: FONTS.displayBold, fontSize: 34, lineHeight: 38, letterSpacing: -0.5 },
   subtitle: { fontFamily: FONTS.uiRegular, fontSize: 16, lineHeight: 22 },

@@ -6,10 +6,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, RADIUS } from '@/theme/tokens';
 import { extremeRatingPrompt } from '@/lib/ratingPrompt';
+import { formatStars, ratingLabel } from '@/lib/ratingLabels';
 import { useApi } from '@/services/ApiContext';
 import { SheetScaffold } from '@/components/shared/SheetScaffold';
 import { StarRating } from '@/components/library/StarRating';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { EASE } from '@/theme/motion';
 
 const MAX = 3000;
@@ -79,7 +80,7 @@ export default function Review() {
           <View style={styles.ratingBlock}>
             <StarRating value={rating} onChange={setRating} allowHalf size={40} />
             <Text style={[styles.ratingHint, { color: rating > 0 ? t.text : t.textTer }]}>
-              {rating > 0 ? `${formatStars(rating)} of 5 · ${RATING_WORDS[Math.ceil(rating)]}` : 'Tap to rate'}
+              {rating > 0 ? `${formatStars(rating)} of 5 · ${ratingLabel(rating)}` : 'Tap to rate'}
             </Text>
           </View>
 
@@ -145,16 +146,6 @@ export default function Review() {
     </SheetScaffold>
   );
 }
-
-const RATING_WORDS: Record<number, string> = {
-  1: 'Not for me',
-  2: 'It was okay',
-  3: 'Liked it',
-  4: 'Really liked it',
-  5: 'It was amazing',
-};
-
-const formatStars = (r: number) => (Number.isInteger(r) ? `${r}` : r.toFixed(1));
 
 const styles = StyleSheet.create({
   wrap: { gap: 14, paddingBottom: 4 },

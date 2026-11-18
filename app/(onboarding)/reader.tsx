@@ -16,7 +16,7 @@ import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, BORDER_WIDTH, RADIUS } from '@/theme/tokens';
 import { TOTAL_STEPS, useOnboardingStore } from '@/stores/onboardingStore';
 import { OnboardingScaffold } from '@/components/onboarding/OnboardingScaffold';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
 
 /* ANY REAL NAME (2026-10-15). This was /^[A-Za-z0-9 _'-]{2,24}$/, which refused

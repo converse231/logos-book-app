@@ -12,7 +12,6 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { FONTS, INK, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD } from '@/theme/tokens';
@@ -22,6 +21,7 @@ import { flameForDay, flameLayout } from '@/lib/streakCelebration';
 import { Confetti } from '@/components/shared/Confetti';
 import { PressBlock } from '@/components/shared/PressBlock';
 import { StreakRays } from '@/components/gamification/StreakRays';
+import { FlameArt } from '@/components/gamification/FlameArt';
 import { Reveal } from '@/components/shared/Reveal';
 
 // Streak restored — the payoff for spending one of the five.
@@ -104,13 +104,7 @@ export default function StreakRestored() {
           <StreakRays size={raySize} color={tier.ray} />
           <Animated.View style={flameStyle}>
             <View style={styles.flameBox}>
-              <Image
-                source={tier.source}
-                style={{ width: art.width, height: art.height, transform: [{ translateX: art.dx }, { translateY: art.dy }] }}
-                contentFit="contain"
-                transition={0}
-                accessibilityIgnoresInvertColors
-              />
+              <FlameArt tier={tier} width={art.width} height={art.height} style={{ transform: [{ translateX: art.dx }, { translateY: art.dy }] }} />
             </View>
           </Animated.View>
         </View>

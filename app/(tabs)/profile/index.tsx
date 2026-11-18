@@ -7,30 +7,30 @@ import { AppIcon } from '@/components/shared/AppIcon';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, BORDER_WIDTH, RADIUS } from '@/theme/tokens';
+import { FONTS, FONT_SIZE, LINE_HEIGHT, BORDER_WIDTH, RADIUS, SPACING } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
-import { Badge, HomeData, ReadingGoal, Review, StatsData, UserBook, UserProfile } from '@/services/types';
+import { Badge, HomeData, Review, StatsData, UserBook, UserProfile } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { Card } from '@/components/shared/Card';
 import { BookCover } from '@/components/shared/BookCover';
 import { LevelNameBadge } from '@/components/shared/LevelNameBadge';
-import { ProgressBar } from '@/components/shared/ProgressBar';
 import { BadgeGrid } from '@/components/stats/BadgeGrid';
 import { ReviewQuoteCard } from '@/components/home/ReviewQuoteCard';
 import { Skeleton } from '@/components/shared/Skeleton';
 import { ErrorState } from '@/components/shared/ErrorState';
-import { StreakCalendar } from '@/components/profile/StreakCalendar';
 import { MonthlyChart } from '@/components/profile/MonthlyChart';
 import { Reveal } from '@/components/shared/Reveal';
-import {
-  Scope, finishedBooks, topAuthor, topGenre, finishedChart,
-  coverByUserBook, coversByDate, bestStreak, sessionDates,
-} from '@/lib/profileStats';
+import { Kicker } from '@/components/shared/Kicker';
+import { SectionHeader } from '@/components/shared/SectionHeader';
+import { ScreenHeader, HEADER_BUTTON } from '@/components/shared/ScreenHeader';
+import { XpLevelCard } from '@/components/stats/XpLevelCard';
+import { Scope, finishedBooks, topAuthor, topGenre, finishedChart } from '@/lib/profileStats';
 
-// Profile — identity + bio, XP, lifetime stats, goal, and a scoped reading
-// dashboard (most-read author/genre, books-finished chart, cover-calendar,
-// achievement stickers). The All-time/This-year toggle re-scopes the summary
-// stats + chart; the calendar is its own month-by-month view.
+// Profile — identity: avatar, name, level, bio, XP, what you're reading, your
+// taste (most-read author/genre, books-finished chart, scoped by the
+// All-time/This-year toggle), earned achievement stickers and your reviews.
+// The numbers (lifetime totals, streak calendar, full badge grid) live on Stats,
+// and the reading goal on Home / More; Profile doesn't repeat them.
 export default function Profile() {
   const t = useTheme();
   const router = useRouter();
@@ -40,7 +40,6 @@ export default function Profile() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [home, setHome] = useState<HomeData | null>(null);
   const [stats, setStats] = useState<StatsData | null>(null);
-  const [goal, setGoal] = useState<ReadingGoal | null>(null);
   const [userBooks, setUserBooks] = useState<UserBook[] | null>(null);
   const [myReviews, setMyReviews] = useState<Review[]>([]);
   const [scope, setScope] = useState<Scope>('year');
@@ -55,16 +54,14 @@ export default function Profile() {
         api.getProfile(),
         api.getHomeData(),
         api.getStats(),
-        api.getGoal(new Date().getFullYear()),
         api.getUserBooks(),
         api.getMyReviews(),
       ])
-        .then(([p, h, s, g, ub, mr]) => {
+        .then(([p, h, s, ub, mr]) => {
           if (!alive) return;
           setProfile(p);
           setHome(h);
           setStats(s);
-          setGoal(g);
           setUserBooks(ub);
           setMyReviews(mr);
         })
@@ -76,13 +73,10 @@ export default function Profile() {
   // Derived dashboard data (hooks must run every render → null-safe inputs).
   const year = new Date().getFullYear();
   const books = userBooks ?? [];
-  const sessions = stats?.sessions ?? [];
   const finished = useMemo(() => finishedBooks(books, scope, year), [userBooks, scope, year]);
   const author = useMemo(() => topAuthor(finished), [finished]);
   const genre = useMemo(() => topGenre(finished), [finished]);
   const chart = useMemo(() => finishedChart(books, scope, year), [userBooks, scope, year]);
-  const covers = useMemo(() => coversByDate(sessions, coverByUserBook(books)), [stats, userBooks]);
-  const best = useMemo(() => bestStreak(sessionDates(sessions, scope, year)), [stats, scope, year]);
   const currentlyReading = useMemo(() => books.filter((b) => b.status === 'reading'), [userBooks]);
 
   if (error && (!profile || !home || !stats)) {
@@ -109,8 +103,6 @@ export default function Profile() {
   const writtenReviews = myReviews
     .filter((r) => r.body?.trim() && bookById.has(r.bookId))
     .map((r) => ({ review: r, book: bookById.get(r.bookId)! }));
-  const booksFinished = stats.booksFinished;
-  const goalPct = goal ? Math.min(1, booksFinished / goal.goalBooks) : 0;
   const scopeWord = scope === 'year' ? 'this year' : 'all time';
 
   return (
@@ -119,15 +111,20 @@ export default function Profile() {
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 28 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Top bar */}
-        <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back" style={[styles.roundBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}>
-            <Ionicons name="chevron-back" size={22} color={t.text} />
-          </Pressable>
-          <Pressable onPress={() => router.push('/(tabs)/profile/settings' as Href)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Settings" style={[styles.roundBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}>
-            <Ionicons name="settings-outline" size={20} color={t.text} />
-          </Pressable>
-        </View>
+        <ScreenHeader
+          title="Profile"
+          right={
+            <Pressable
+              onPress={() => router.push('/(tabs)/profile/settings' as Href)}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              style={({ pressed }) => [styles.headerBtn, { backgroundColor: t.bgSec, borderColor: t.border }, pressed && { opacity: 0.7 }]}
+            >
+              <Ionicons name="settings-outline" size={20} color={t.text} />
+            </Pressable>
+          }
+        />
 
         {/* Identity — social-style header: avatar left, identity beside it */}
         <Reveal index={0}>
@@ -157,7 +154,7 @@ export default function Profile() {
         {currentlyReading.length > 0 ? (
           <Reveal index={1}>
             <View style={styles.block}>
-              <Text style={[styles.blockLabel, { color: t.textSec }]}>CURRENTLY READING</Text>
+              <Kicker style={styles.blockLabel}>Currently reading</Kicker>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.currentRow}>
                 {currentlyReading.map((ub) => (
                   <Pressable
@@ -176,109 +173,59 @@ export default function Profile() {
           </Reveal>
         ) : null}
 
-        {/* XP progress — compact strip (replaces the heavy level card) */}
+        {/* XP — the same card Stats leads with; the level name is already in the
+            identity row above, so it is left off here. */}
         <Reveal index={2}>
-          <View style={[styles.xpStrip, { backgroundColor: t.bgSec, borderColor: t.border }]}>
-            <View style={styles.xpTop}>
-              <Text style={[styles.xpNum, { color: t.text }]}>
-                {profile.totalXp.toLocaleString()}<Text style={[styles.xpUnit, { color: t.textSec }]}> XP</Text>
-              </Text>
-              <Text style={[styles.xpTo, { color: t.textTer }]}>
-                {Math.max(0, home.xpToNextLevel - profile.totalXp).toLocaleString()} TO LEVEL {profile.level + 1}
-              </Text>
-            </View>
-            <ProgressBar
-              value={Math.max(0, profile.totalXp - home.prevLevelXp)}
-              max={Math.max(1, home.xpToNextLevel - home.prevLevelXp)}
-              height={8}
-              accent={t.gold}
-            />
-          </View>
+          <XpLevelCard
+            levelName={profile.levelName}
+            level={profile.level}
+            totalXp={profile.totalXp}
+            prevLevelXp={home.prevLevelXp}
+            xpToNextLevel={home.xpToNextLevel}
+            showLevelName={false}
+          />
         </Reveal>
-
-        {/* Lifetime stats — all-time */}
-        <Reveal index={2}>
-          <View style={[styles.statsRow, { backgroundColor: t.bgSec, borderColor: t.border }]}>
-            <BigStat value={stats.lifetimePages.toLocaleString()} label="Pages read" t={t} />
-            <View style={[styles.statDivider, { backgroundColor: t.border }]} />
-            <BigStat value={`${stats.lifetimeHours}h`} label="Time read" t={t} />
-            <View style={[styles.statDivider, { backgroundColor: t.border }]} />
-            <BigStat value={`${booksFinished}`} label="Books done" t={t} />
-          </View>
-        </Reveal>
-
-        {/* Reading goal */}
-        {goal ? (
-          <Reveal index={3}>
-            <Pressable onPress={() => { Haptics.selectionAsync(); router.push('/(modals)/goal-edit' as Href); }} accessibilityRole="button" accessibilityLabel="Edit your reading goal">
-              <Card padded style={styles.goalCard}>
-                <View style={styles.goalHead}>
-                  <View style={styles.goalMeta}>
-                    <Ionicons name="flag" size={16} color={t.gold} />
-                    <Text style={[styles.goalLabel, { color: t.textSec }]}>{new Date().getFullYear()} goal</Text>
-                  </View>
-                  <Text style={[styles.goalCount, { color: t.text }]}>
-                    {booksFinished}
-                    <Text style={[styles.goalTotal, { color: t.textTer }]}> / {goal.goalBooks}</Text>
-                  </Text>
-                  <View style={[styles.editChip, { backgroundColor: t.bgTer }]}>
-                    <Ionicons name="pencil-outline" size={13} color={t.textSec} />
-                    <Text style={[styles.editLabel, { color: t.textSec }]}>Edit</Text>
-                  </View>
-                </View>
-                <ProgressBar value={booksFinished} max={goal.goalBooks} height={8} accent={t.gold} />
-                <Text style={[styles.goalCaption, { color: t.textSec }]}>{Math.round(goalPct * 100)}% of your {goal.year} reading goal</Text>
-              </Card>
-            </Pressable>
-          </Reveal>
-        ) : (
-          <Reveal index={3}>
-            <Pressable onPress={() => router.push('/(modals)/goal-edit' as Href)} accessibilityRole="button" accessibilityLabel="Set a reading goal" style={({ pressed }) => [styles.emptyGoal, { borderColor: t.border, backgroundColor: t.bgSec }, pressed && { opacity: 0.7 }]}>
-              <AppIcon name="flag" tint="gold" size={22} color={t.accentText} />
-              <Text style={[styles.emptyGoalText, { color: t.text }]}>Set a reading goal for {new Date().getFullYear()}</Text>
-              <Ionicons name="chevron-forward" size={18} color={t.textTer} />
-            </Pressable>
-          </Reveal>
-        )}
 
         {/* ── Scoped reading dashboard ─────────────────────────────────────── */}
-        <Reveal index={4}>
-          <View style={styles.dashHead}>
-            <Text style={[styles.sectionTitle, { color: t.text }]}>Your reading</Text>
-            <View style={[styles.toggle, { borderColor: t.border, backgroundColor: t.bgSec }]}>
-              {(['year', 'all'] as Scope[]).map((s) => {
-                const active = scope === s;
-                return (
-                  <Pressable
-                    key={s}
-                    onPress={() => { Haptics.selectionAsync(); setScope(s); }}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={[styles.toggleBtn, active && { backgroundColor: t.accent }]}
-                  >
-                    <Text style={[styles.toggleText, { color: active ? t.onAccent : t.textSec }]}>
-                      {s === 'year' ? 'This year' : 'All time'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+        <Reveal index={3}>
+          <SectionHeader
+            title="Your reading"
+            right={
+              <View style={[styles.toggle, { borderColor: t.border, backgroundColor: t.bgSec }]}>
+                {(['year', 'all'] as Scope[]).map((s) => {
+                  const active = scope === s;
+                  return (
+                    <Pressable
+                      key={s}
+                      onPress={() => { Haptics.selectionAsync(); setScope(s); }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={[styles.toggleBtn, active && { backgroundColor: t.accent }]}
+                    >
+                      <Text style={[styles.toggleText, { color: active ? t.onAccent : t.textSec }]}>
+                        {s === 'year' ? 'This year' : 'All time'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            }
+          />
         </Reveal>
 
         {/* Most-read author + genre */}
-        <Reveal index={5}>
+        <Reveal index={4}>
           <View style={styles.twoUp}>
             <InfoCard
               icon="person"
-              label="MOST-READ AUTHOR"
+              label="Most-read author"
               value={author?.label ?? '—'}
               sub={author ? `${author.count} book${author.count > 1 ? 's' : ''}` : 'No finished books yet'}
               t={t}
             />
             <InfoCard
               icon="pricetag"
-              label="TOP GENRE"
+              label="Top genre"
               value={genre?.label ?? '—'}
               sub={genre ? `${genre.count} book${genre.count > 1 ? 's' : ''}` : `Finished ${scopeWord}`}
               t={t}
@@ -287,49 +234,30 @@ export default function Profile() {
         </Reveal>
 
         {/* Books finished chart */}
-        <Reveal index={6}>
+        <Reveal index={5}>
           <View style={styles.block}>
-            <Text style={[styles.blockLabel, { color: t.textSec }]}>BOOKS FINISHED · {scope === 'year' ? 'BY MONTH' : 'BY YEAR'}</Text>
+            <Kicker style={styles.blockLabel}>Books finished · {scope === 'year' ? 'by month' : 'by year'}</Kicker>
             <MonthlyChart bars={chart} />
-          </View>
-        </Reveal>
-
-        {/* Reading streak calendar */}
-        <Reveal index={7}>
-          <View style={styles.block}>
-            <View style={styles.calHead}>
-              <Text style={[styles.blockLabel, { color: t.textSec }]}>READING STREAK</Text>
-              <View style={styles.bestStreak}>
-                <AppIcon name="flame" tint="ember" size={14} />
-                <Text style={[styles.bestStreakText, { color: t.text }]}>
-                  Best {scopeWord}: {best} day{best === 1 ? '' : 's'}
-                </Text>
-              </View>
-            </View>
-            <StreakCalendar covers={covers} />
           </View>
         </Reveal>
 
         {/* Achievement stickers */}
         {earnedBadges.length > 0 ? (
-          <Reveal index={8}>
-            <Card padded style={styles.badgeSection}>
-              <View style={styles.badgeHead}>
-                <Text style={[styles.sectionTitle, { color: t.text }]}>Achievements</Text>
-                <Pressable onPress={() => router.push('/(tabs)/stats' as Href)} hitSlop={8} accessibilityRole="button" accessibilityLabel="See all achievements">
-                  <Text style={[styles.seeAll, { color: t.accentText }]}>See all</Text>
-                </Pressable>
-              </View>
-              <BadgeGrid badges={earnedBadges} />
-            </Card>
+          <Reveal index={6}>
+            <View style={styles.block}>
+              <SectionHeader title="Achievements" actionLabel="See all" onAction={() => router.push('/(tabs)/stats' as Href)} />
+              <Card padded>
+                <BadgeGrid badges={earnedBadges} />
+              </Card>
+            </View>
           </Reveal>
         ) : null}
 
         {/* Your reviews — a compilation of the reviews you've written */}
         {writtenReviews.length > 0 ? (
-          <Reveal index={9}>
+          <Reveal index={7}>
             <View style={styles.block}>
-              <Text style={[styles.sectionTitle, { color: t.text }]}>Your reviews</Text>
+              <SectionHeader title="Your reviews" />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.reviewsRow}>
                 {writtenReviews.map(({ review, book }) => (
                   <ReviewQuoteCard
@@ -356,29 +284,19 @@ export default function Profile() {
 function ProfileSkeleton({ topInset }: { topInset: number }) {
   return (
     <ScrollView contentContainerStyle={[styles.content, { paddingTop: topInset, paddingBottom: 40 }]} showsVerticalScrollIndicator={false} scrollEnabled={false}>
-      <View style={styles.topBar}>
-        <Skeleton width={42} height={42} radius={14} />
-        <Skeleton width={42} height={42} radius={14} />
+      <View style={styles.skelBar}>
+        <Skeleton width={HEADER_BUTTON} height={HEADER_BUTTON} radius={RADIUS.md} />
+        <Skeleton width={HEADER_BUTTON} height={HEADER_BUTTON} radius={RADIUS.md} />
       </View>
       <View style={styles.skelIdentity}>
-        <Skeleton width={76} height={76} radius={14} />
+        <Skeleton width={76} height={76} radius={RADIUS.md} />
         <Skeleton width={170} height={28} />
         <Skeleton width={220} height={14} />
       </View>
-      <Skeleton width="100%" height={150} radius={14} />
-      <Skeleton width="100%" height={88} radius={14} />
-      <Skeleton width="100%" height={150} radius={14} />
-      <Skeleton width="100%" height={260} radius={14} />
+      <Skeleton width="100%" height={150} radius={RADIUS.card} />
+      <Skeleton width="100%" height={110} radius={RADIUS.md} />
+      <Skeleton width="100%" height={260} radius={RADIUS.md} />
     </ScrollView>
-  );
-}
-
-function BigStat({ value, label, t }: { value: string; label: string; t: ReturnType<typeof useTheme> }) {
-  return (
-    <View style={styles.bigStat}>
-      <Text style={[styles.bigValue, { color: t.text }]} numberOfLines={1}>{value}</Text>
-      <Text style={[styles.bigLabel, { color: t.textSec }]}>{label}</Text>
-    </View>
   );
 }
 
@@ -386,7 +304,7 @@ function InfoCard({ icon, label, value, sub, t }: { icon: keyof typeof Ionicons.
   return (
     <View style={[styles.infoCard, { backgroundColor: t.bgSec, borderColor: t.border }]}>
       <AppIcon name={icon} tint="accent" size={18} color={t.accentText} />
-      <Text style={[styles.infoLabel, { color: t.textTer }]}>{label}</Text>
+      <Kicker color={t.textTer} style={styles.infoLabel}>{label}</Kicker>
       <Text style={[styles.infoValue, { color: t.text }]} numberOfLines={2}>{value}</Text>
       <Text style={[styles.infoSub, { color: t.textSec }]} numberOfLines={1}>{sub}</Text>
     </View>
@@ -394,68 +312,38 @@ function InfoCard({ icon, label, value, sub, t }: { icon: keyof typeof Ionicons.
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 18, gap: 16 },
-  skelIdentity: { alignItems: 'center', gap: 10, paddingTop: 4, paddingBottom: 8 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  roundBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  content: { paddingHorizontal: 18, gap: SPACING[4] },
+  skelBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  skelIdentity: { alignItems: 'center', gap: 10, paddingTop: SPACING[1], paddingBottom: SPACING[2] },
+  // Mirrors ScreenHeader's back button so the bar stays symmetric.
+  headerBtn: { width: HEADER_BUTTON, height: HEADER_BUTTON, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
-  identityRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 4 },
+  identityRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: SPACING[1] },
   identityCol: { flex: 1, gap: 5, alignItems: 'flex-start' },
-  avatar: { width: 76, height: 76, borderRadius: RADIUS.md, borderWidth: 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatar: { width: 76, height: 76, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarImg: { width: '100%', height: '100%' },
   avatarText: { fontFamily: FONTS.uiBold, fontSize: 30 },
   name: { fontFamily: FONTS.displayBold, fontSize: 26, lineHeight: 30 },
-  handle: { fontFamily: FONTS.uiMedium, fontSize: 14 },
-  bio: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20 },
-  xpStrip: { borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, padding: 14, gap: 10, ...({ boxShadow: '4px 4px 0px #241E19' } as const) },
-  xpTop: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-  xpNum: { fontFamily: FONTS.monoBold, fontSize: 24, fontVariant: ['tabular-nums'] },
-  xpUnit: { fontFamily: FONTS.monoMedium, fontSize: 14 },
-  xpTo: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.3 },
+  handle: { fontFamily: FONTS.uiMedium, fontSize: FONT_SIZE.md },
+  bio: { fontFamily: FONTS.uiRegular, fontSize: FONT_SIZE.md, lineHeight: LINE_HEIGHT.md },
 
-  statsRow: { flexDirection: 'row', alignItems: 'center', borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, paddingVertical: 18, paddingHorizontal: 12, ...({ boxShadow: '4px 4px 0px #241E19' } as const) },
-  bigStat: { flex: 1, alignItems: 'center', gap: 3 },
-  bigValue: { fontFamily: FONTS.uiBold, fontSize: 26, fontVariant: ['tabular-nums'] },
-  bigLabel: { fontFamily: FONTS.uiMedium, fontSize: 12 },
-  statDivider: { width: 1, height: 38, opacity: 0.5 },
-
-  goalCard: { gap: 10 },
-  goalHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  goalMeta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  goalLabel: { fontFamily: FONTS.uiMedium, fontSize: 13 },
-  goalCount: { flex: 1, fontFamily: FONTS.uiBold, fontSize: 22, fontVariant: ['tabular-nums'], textAlign: 'right' },
-  goalTotal: { fontFamily: FONTS.uiSemiBold, fontSize: 16 },
-  editChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.md },
-  editLabel: { fontFamily: FONTS.uiMedium, fontSize: 11 },
-  goalCaption: { fontFamily: FONTS.uiRegular, fontSize: 13 },
-  emptyGoal: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 18, borderRadius: RADIUS.md, borderWidth: StyleSheet.hairlineWidth },
-  emptyGoalText: { flex: 1, fontFamily: FONTS.uiSemiBold, fontSize: 15 },
-
-  dashHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   toggle: { flexDirection: 'row', borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, overflow: 'hidden' },
-  toggleBtn: { paddingHorizontal: 12, paddingVertical: 7 },
+  toggleBtn: { paddingHorizontal: SPACING[3], paddingVertical: 7 },
   toggleText: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 0.5 },
 
-  twoUp: { flexDirection: 'row', gap: 12 },
-  infoCard: { flex: 1, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, padding: 14, gap: 4, minHeight: 110 },
-  infoLabel: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.8, marginTop: 2 },
-  infoValue: { fontFamily: FONTS.displayBold, fontSize: 18, lineHeight: 22 },
+  twoUp: { flexDirection: 'row', gap: SPACING[3] },
+  infoCard: { flex: 1, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, padding: 14, gap: SPACING[1], minHeight: 110 },
+  infoLabel: { marginTop: 2 },
+  infoValue: { fontFamily: FONTS.displayBold, fontSize: FONT_SIZE.lg, lineHeight: 22 },
   infoSub: { fontFamily: FONTS.mono, fontSize: 11, marginTop: 'auto' },
 
-  block: { gap: 8 },
-  blockLabel: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1, marginLeft: 2 },
-  currentRow: { gap: 12, paddingRight: 4, paddingVertical: 2 },
+  block: { gap: SPACING[2] },
+  blockLabel: { marginLeft: 2 },
+  currentRow: { gap: SPACING[3], paddingRight: SPACING[1], paddingVertical: 2 },
   currentItem: { width: 84, gap: 6 },
-  currentTitle: { fontFamily: FONTS.uiMedium, fontSize: 12, lineHeight: 15 },
-  calHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  bestStreak: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  bestStreakText: { fontFamily: FONTS.monoMedium, fontSize: 12 },
+  currentTitle: { fontFamily: FONTS.uiMedium, fontSize: FONT_SIZE.sm, lineHeight: 15 },
 
-  badgeSection: { gap: 14 },
-  badgeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionTitle: { fontFamily: FONTS.uiBold, fontSize: 17 },
   // paddingBottom covers ReviewQuoteCard's 4px hard shadow plus its 2px pressed
   // translate; a horizontal ScrollView would otherwise shear both off.
-  reviewsRow: { gap: 12, paddingRight: 4, paddingTop: 2, paddingBottom: 8 },
-  seeAll: { fontFamily: FONTS.uiSemiBold, fontSize: 13 },
+  reviewsRow: { gap: SPACING[3], paddingRight: SPACING[1], paddingTop: 2, paddingBottom: SPACING[2] },
 });

@@ -1,22 +1,22 @@
 // Streak flame tiers — the TikTok-style "streak unlocked" moment.
 //
-// Two things had to be measured out of the artwork rather than assumed:
+// The art (2026-11-17) is painted gouache: each flame rises from a book that
+// grows grander with the streak, from a struck match at day 1 to a gilded tome at
+// 365. Originals in assets/_originals/streak-fires/ (the glossy 2026-08 set is in
+// old/); prompts in docs/art-prompts.md §2. Two things are measured out of each
+// painting rather than assumed:
 //
-// 1. FRAMING. The flames were drawn at different crops — day 1's body occupies a
-//    296×371 corner of a 1024×1536 frame, day 250's a 695×943 one. Rendered naively
-//    they'd swing wildly in size. Each entry carries the measured box of the flame
-//    BODY (alpha > 140), NOT of its glow: day 250's halo spreads to 864×1506, so
-//    measuring the glow made its flame render 37% small and 68px high while every
-//    other tier's halo hugs its body. `k` is a per-tier optical nudge for when two
-//    flames measure alike but don't read alike.
-// 2. RAY COLOUR. The rays and glow have to match the flame, and the flames progress
-//    amber → gold → blue → violet → inferno. `ray` is the dominant vivid hue in the
-//    art; `spark` is its secondary, used to tint the confetti. For days 100 and 150
-//    the *dominant* hue is the deep navy body (#002FA4), which would be invisible as
-//    a ray on a dark scrim — those two use the bright secondary instead.
+// 1. FRAMING. `art` is the box of the WHOLE opaque subject (alpha > 140), book and
+//    flame together, on the 1254×1254 canvas. flameLayout scales that box to the
+//    stage, so a small match and a towering 365 flame both fill it; the growth is
+//    in the painting, not in the size on screen. `k` is an optical nudge, unused.
+// 2. COLOUR. `ray` (rays, glow, kicker, CTA) and `spark` (confetti) come from the
+//    painting's own flame: the dominant saturated hues in the top of the box, the
+//    brighter of the two as the ray because it sits on a dark scrim. Days 100/150
+//    use a lifted blue for the same reason; their deep navy would vanish.
 //
 // Metro resolves image assets only from literal require() calls, so the sources are
-// spelled out. (Several filenames say "steak"; that's how they're on disk.)
+// spelled out.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -32,43 +32,50 @@ export interface FlameTier {
   art: { w: number; h: number; x: number; y: number; bw: number; bh: number };
   /** Optical size nudge; 1 (default) = exactly as measured. */
   k?: number;
+  /** Animated version (scripts/gen-streak-flames.js): a still book + a strip of
+   *  `frames` flame frames, each at `box` (painting px). See FlameArt. */
+  anim?: { book: number; flame: number; frames: number; box: { x: number; y: number; w: number; h: number } };
 }
 
 export const FLAME_TIERS: FlameTier[] = [
-  { day: 1,    source: require('@/assets/streak-fires/day-1-streak.webp'),     ray: '#FF9602', spark: '#FF7100', art: { w: 1024, h: 1536, x: 363, y: 570, bw: 296, bh: 371 }, k: 0.88 },
-  { day: 7,    source: require('@/assets/streak-fires/day-7-streak.webp'),     ray: '#FFB400', spark: '#FFC106', art: { w: 1024, h: 1536, x: 319, y: 414, bw: 394, bh: 565 } },
-  { day: 14,   source: require('@/assets/streak-fires/day-14-steak.webp'),     ray: '#FFC107', spark: '#FFBE01', art: { w: 1024, h: 1536, x: 277, y: 343, bw: 475, bh: 665 } },
-  { day: 30,   source: require('@/assets/streak-fires/day-30-streak.webp'),    ray: '#FF7A00', spark: '#EA3A00', art: { w: 1024, h: 1536, x: 239, y: 304, bw: 565, bh: 765 } },
-  { day: 50,   source: require('@/assets/streak-fires/day-50-steak.webp'),     ray: '#FF8A00', spark: '#FFC10C', art: { w: 1024, h: 1536, x: 243, y: 298, bw: 543, bh: 759 } },
-  { day: 67,   source: require('@/assets/streak-fires/day-67-steak.webp'),     ray: '#FFE014', spark: '#F10E00', art: { w: 1024, h: 1536, x: 48, y: 329, bw: 933, bh: 641 } },
-  { day: 100,  source: require('@/assets/streak-fires/day-100-steak.webp'),    ray: '#1DBDF7', spark: '#FFD447', art: { w: 1024, h: 1024, x: 230, y: 158, bw: 591, bh: 687 } },
-  { day: 150,  source: require('@/assets/streak-fires/day-150-steak.webp'),    ray: '#0A99FC', spark: '#FFD447', art: { w: 1024, h: 1024, x: 222, y: 157, bw: 593, bh: 682 } },
-  { day: 200,  source: require('@/assets/streak-fires/day-200-steak.webp'),    ray: '#A87DF7', spark: '#BD7DF7', art: { w: 1024, h: 1536, x: 180, y: 267, bw: 661, bh: 829 } },
-  { day: 250,  source: require('@/assets/streak-fires/day-250-steak.webp'),    ray: '#B75FE8', spark: '#AF59D1', art: { w: 1024, h: 1536, x: 172, y: 229, bw: 695, bh: 943 } },
-  { day: 365,  source: require('@/assets/streak-fires/day-365-steak.webp'),    ray: '#FF5A18', spark: '#FDD54A', art: { w: 1024, h: 1536, x: 124, y: 283, bw: 766, bh: 908 } },
+  { day: 1, source: require('@/assets/streak-fires/day-1.webp'), ray: '#FA9D2F', spark: '#F36740', art: { w: 1254, h: 1254, x: 213, y: 209, bw: 706, bh: 924 } },
+  { day: 7, source: require('@/assets/streak-fires/day-7.webp'), ray: '#FAAF39', spark: '#F46745', art: { w: 1254, h: 1254, x: 146, y: 256, bw: 951, bh: 867 },
+    anim: { book: require('@/assets/streak-fires/day-7-book.webp'), flame: require('@/assets/streak-fires/day-7-flame.webp'), frames: 6, box: { x: 334, y: 173, w: 546, h: 731 } } },
+  { day: 14, source: require('@/assets/streak-fires/day-14.webp'), ray: '#F7AD34', spark: '#F46847', art: { w: 1254, h: 1254, x: 172, y: 135, bw: 909, bh: 1018 },
+    anim: { book: require('@/assets/streak-fires/day-14-book.webp'), flame: require('@/assets/streak-fires/day-14-flame.webp'), frames: 6, box: { x: 206, y: -3, w: 728, h: 930 } } },
+  { day: 30, source: require('@/assets/streak-fires/day-30.webp'), ray: '#FBB33B', spark: '#EE5C34', art: { w: 1254, h: 1254, x: 156, y: 104, bw: 939, bh: 1056 },
+    anim: { book: require('@/assets/streak-fires/day-30-book.webp'), flame: require('@/assets/streak-fires/day-30-flame.webp'), frames: 6, box: { x: 282, y: -62, w: 654, h: 831 } } },
+  { day: 50, source: require('@/assets/streak-fires/day-50.webp'), ray: '#FBC03A', spark: '#F58239', art: { w: 1254, h: 1254, x: 111, y: 95, bw: 1032, bh: 1070 },
+    anim: { book: require('@/assets/streak-fires/day-50-book.webp'), flame: require('@/assets/streak-fires/day-50-flame.webp'), frames: 6, box: { x: 152, y: -86, w: 860, h: 1026 } } },
+  { day: 67, source: require('@/assets/streak-fires/day-67.webp'), ray: '#FCBA3D', spark: '#F87249', art: { w: 1254, h: 1254, x: 118, y: 85, bw: 1018, bh: 1096 },
+    anim: { book: require('@/assets/streak-fires/day-67-book.webp'), flame: require('@/assets/streak-fires/day-67-flame.webp'), frames: 6, box: { x: 227, y: -168, w: 825, h: 987 } } },
+  { day: 100, source: require('@/assets/streak-fires/day-100.webp'), ray: '#5B86D6', spark: '#A0CCF5', art: { w: 1254, h: 1254, x: 139, y: 57, bw: 977, bh: 1142 },
+    anim: { book: require('@/assets/streak-fires/day-100-book.webp'), flame: require('@/assets/streak-fires/day-100-flame.webp'), frames: 6, box: { x: 228, y: -9, w: 756, h: 894 } } },
+  { day: 150, source: require('@/assets/streak-fires/day-150.webp'), ray: '#6593E2', spark: '#F5BE4C', art: { w: 1254, h: 1254, x: 168, y: 48, bw: 904, bh: 1127 },
+    anim: { book: require('@/assets/streak-fires/day-150-book.webp'), flame: require('@/assets/streak-fires/day-150-flame.webp'), frames: 6, box: { x: 234, y: -40, w: 738, h: 877 } } },
+  { day: 200, source: require('@/assets/streak-fires/day-200.webp'), ray: '#A269CD', spark: '#F6BD4A', art: { w: 1254, h: 1254, x: 134, y: 66, bw: 986, bh: 1121 },
+    anim: { book: require('@/assets/streak-fires/day-200-book.webp'), flame: require('@/assets/streak-fires/day-200-flame.webp'), frames: 6, box: { x: 223, y: -53, w: 748, h: 888 } } },
+  { day: 250, source: require('@/assets/streak-fires/day-250.webp'), ray: '#B07AD8', spark: '#F9C355', art: { w: 1254, h: 1254, x: 179, y: 16, bw: 888, bh: 1191 },
+    anim: { book: require('@/assets/streak-fires/day-250-book.webp'), flame: require('@/assets/streak-fires/day-250-flame.webp'), frames: 6, box: { x: 271, y: -216, w: 757, h: 974 } } },
+  { day: 365, source: require('@/assets/streak-fires/day-365.webp'), ray: '#FAB52F', spark: '#7896DC', art: { w: 1254, h: 1254, x: 156, y: 23, bw: 943, bh: 1191 },
+    anim: { book: require('@/assets/streak-fires/day-365-book.webp'), flame: require('@/assets/streak-fires/day-365-flame.webp'), frames: 6, box: { x: 282, y: 25, w: 726, h: 819 } } },
 ];
 
 /**
- * The dead flame for the broken-streak overlay.
+ * The dead flame for the broken-streak overlay: a burnt-out wick on a closed book.
  *
- * The box spans the WHOLE opaque artwork (588×922), smoke included — unlike the
- * tier flames, whose boxes hug the flame body and let the glow spill outside the
- * clip. Here the two smoke wisps rise to y=186, far above the body at y=433, and
- * measuring the body alone (588×675) would have pushed them outside the square clip
- * box and sheared them off.
- *
- * The trade is that the flame body lands ~27% smaller than a tier flame at the same
- * nominal size. That reads correctly: this one is diminished, and it is never on
- * screen next to a lit flame to be compared against.
+ * Its box includes the smoke, which rises well above the book, so the book lands a
+ * little smaller than a lit tier's at the same size. That reads correctly: this
+ * one is diminished, and it is never on screen beside a lit flame.
  *
  * `ray`/`spark` are ash rather than fire — nothing on that screen should glow.
  */
 export const BROKEN_FLAME: FlameTier = {
   day: 0,
-  source: require('@/assets/streak-fires/streak-broken.webp'),
+  source: require('@/assets/streak-fires/broken.webp'),
   ray: '#8E8880',
   spark: '#B9B2AA',
-  art: { w: 1024, h: 1536, x: 224, y: 186, bw: 588, bh: 922 },
+  art: { w: 1254, h: 1254, x: 207, y: 51, bw: 837, bh: 1167 },
 };
 
 const BY_DAY = new Map(FLAME_TIERS.map((f) => [f.day, f]));

@@ -1,3 +1,4 @@
+import type { HostInstance } from 'react-native';
 import { forwardRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -35,7 +36,7 @@ interface ReviewShareCanvasProps {
 // colour is the reader's choice (white / black / vermilion); the STARS stay gold
 // either way — they're a rating, not typography, and gold is what a rating means
 // across the app.
-export const ReviewShareCanvas = forwardRef<View, ReviewShareCanvasProps>(
+export const ReviewShareCanvas = forwardRef<HostInstance, ReviewShareCanvasProps>(
   ({ mode, layout = 'cover', review, width, textColor = 'white' }, ref) => {
     const height = width * 1.25;
     const isDark = mode === 'dark';

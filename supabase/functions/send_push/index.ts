@@ -46,8 +46,8 @@ const TEMPLATES: Record<string, (lvl: string, v: Vars) => string> = {
 const DEEP_LINK: Record<string, string> = {
   at_risk: 'quire://home',
   streak_broken: 'quire://home', // Home raises the restore overlay
-  comeback_challenge_created: 'quire://comeback',
-  comeback_challenge_progress: 'quire://comeback',
+  comeback_challenge_created: 'quire://home', // comeback screen removed 2026-10-27
+  comeback_challenge_progress: 'quire://home',
   comeback_challenge_expired: 'quire://home',
   comeback_restored: 'quire://home',
   daily_reminder: 'quire://home',

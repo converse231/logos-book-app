@@ -21,12 +21,13 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, BORDER_WIDTH_THICK, NO_FONT_PAD, RADIUS } from '@/theme/tokens';
+import { FONTS, NO_FONT_PAD, RADIUS, hardShadow } from '@/theme/tokens';
 import { coverGrid } from '@/theme/layout';
 import { useApi } from '@/services/ApiContext';
 import { ReadingStatus, UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { PressBlock } from '@/components/shared/PressBlock';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { PressChip } from '@/components/shared/PressChip';
 import { Q } from '@/components/shared/Q';
 import { Skeleton } from '@/components/shared/Skeleton';
@@ -242,7 +243,7 @@ export default function Library() {
           Hidden until the shelf has loaded — searching nothing is pointless. */}
       {books ? (
         <Animated.View style={[styles.searchDock, { bottom: 24 }, dockStyle]} pointerEvents="box-none">
-          <View style={[styles.searchBar, { backgroundColor: t.bgSec, borderColor: t.border }]}>
+          <View style={[styles.searchBar, { backgroundColor: t.bgSec, borderColor: t.border }, hardShadow(t.shadow)]}>
             <Ionicons name="search" size={18} color={t.textSec} />
             <TextInput
               value={query}
@@ -263,7 +264,7 @@ export default function Library() {
             onPress={() => router.push('/(modals)/filter-sort' as Href)}
             accessibilityRole="button"
             accessibilityLabel="Filter and sort"
-            style={[styles.filterBtn, { backgroundColor: t.bgSec, borderColor: filterActive ? t.accent : t.border }]}
+            style={[styles.filterBtn, { backgroundColor: t.bgSec, borderColor: filterActive ? t.accent : t.border }, hardShadow(t.shadow)]}
           >
             <Ionicons name="options-outline" size={20} color={filterActive ? t.accentText : t.text} />
             {filterActive ? <View style={[styles.filterDot, { backgroundColor: t.accent, borderColor: t.bgSec }]} /> : null}
@@ -384,15 +385,9 @@ function EmptyState({
       <Q expression="reading" size={140} sparkle />
       <Text style={[styles.emptyTitle, { color: t.text }]}>{copy.title}</Text>
       <Text style={[styles.emptyBody, { color: t.textSec }]}>{copy.body}</Text>
-      <PressBlock
-        onPress={onAdd}
-        accessibilityLabel={copy.cta}
-        containerStyle={styles.emptyCtaWrap}
-        style={[styles.emptyCta, { backgroundColor: t.accent, borderColor: t.border }]}
-      >
-        <Ionicons name="add" size={18} color={t.onAccent} />
-        <Text style={[styles.emptyCtaText, { color: t.onAccent }]}>{copy.cta}</Text>
-      </PressBlock>
+      <View style={styles.emptyCtaWrap}>
+        <PrimaryButton label={copy.cta} icon="add" onPress={onAdd} />
+      </View>
     </View>
   );
 }
@@ -452,7 +447,6 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
-    ...({ boxShadow: '4px 4px 0px #241E19' } as const),
   },
   searchInput: { flex: 1, fontFamily: FONTS.uiMedium, fontSize: 15, padding: 0 },
   filterBtn: {
@@ -462,7 +456,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    ...({ boxShadow: '4px 4px 0px #241E19' } as const),
   },
   filterDot: { position: 'absolute', top: 9, right: 9, width: 9, height: 9, borderRadius: RADIUS.md, borderWidth: 1.5 },
 
@@ -471,8 +464,6 @@ const styles = StyleSheet.create({
   emptyTitle: { fontFamily: FONTS.uiBold, fontSize: 19 },
   emptyBody: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20, textAlign: 'center' },
   emptyCtaWrap: { marginTop: 6 },
-  emptyCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20, height: 48, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK },
-  emptyCtaText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
 
   skelGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
 });

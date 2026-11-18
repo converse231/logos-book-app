@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
@@ -10,9 +9,9 @@ import { FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, NO_FONT_PAD, RAD
 import { useApi } from '@/services/ApiContext';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { BookCover } from '@/components/shared/BookCover';
-import { PressBlock } from '@/components/shared/PressBlock';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { Reveal } from '@/components/shared/Reveal';
-import { ScreenHeader } from '@/components/shared/ScreenHeader';
+import { ScreenHeader, HEADER_BUTTON } from '@/components/shared/ScreenHeader';
 
 // Per-session detail (Strava activity view). Reads the session's stats from nav
 // params (the history list already has them — no refetch) and offers a re-share
@@ -145,7 +144,7 @@ export default function SessionDetail() {
               <Text style={[styles.date, { color: t.textSec }]}>{longDate(p.startedAt)}</Text>
               {isPB ? (
                 <View style={[styles.pbBadge, { backgroundColor: PALETTE.gold }]}>
-                  <Ionicons name="trophy" size={13} color={INK} />
+                  <AppIcon name="trophy" tint="ink" size={13} color={INK} />
                   <Text style={styles.pbText}>PERSONAL BEST</Text>
                 </View>
               ) : null}
@@ -157,7 +156,7 @@ export default function SessionDetail() {
           {isCheckIn ? (
             /* Check-in — no pages/duration to show; explain what it is */
             <View style={[styles.checkInCard, { backgroundColor: t.accentMuted, borderColor: t.border }]}>
-              <Ionicons name="flame" size={44} color={t.accentText} />
+              <AppIcon name="flame" tint="ember" size={44} />
               <Text style={[styles.checkInTitle, { color: t.text }]}>READING CHECK-IN</Text>
               <Text style={[styles.checkInSub, { color: t.textSec }]}>
                 You checked in to keep your streak going{xp > 0 ? ` · +${xp} XP` : ''}.
@@ -196,10 +195,7 @@ export default function SessionDetail() {
         {/* Re-share — a check-in has nothing meaningful to put on a card */}
         {isCheckIn ? null : (
           <Reveal index={2} style={styles.shareWrap}>
-            <PressBlock onPress={reshare} accessibilityLabel="Share this session" style={[styles.shareBtn, { backgroundColor: t.accent }]}>
-              <Ionicons name="share-social" size={20} color={PALETTE.onAccent} />
-              <Text style={styles.shareText}>SHARE THIS SESSION</Text>
-            </PressBlock>
+            <PrimaryButton label="Share this session" icon="share-social" onPress={reshare} />
           </Reveal>
         )}
       </ScrollView>
@@ -217,7 +213,7 @@ function longDate(iso?: string): string {
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 18, gap: 18 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  roundBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
+  roundBtn: { width: HEADER_BUTTON, height: HEADER_BUTTON, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
   bookRow: { flexDirection: 'row', gap: 14, alignItems: 'center' },
   coverFrame: { borderWidth: BORDER_WIDTH, borderRadius: RADIUS.md },
@@ -245,9 +241,4 @@ const styles = StyleSheet.create({
   statLabel: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 1, marginTop: 4, ...NO_FONT_PAD },
 
   shareWrap: { marginTop: 4 },
-  shareBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 56,
-    borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK, borderColor: INK,
-  },
-  shareText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, color: PALETTE.onAccent },
 });

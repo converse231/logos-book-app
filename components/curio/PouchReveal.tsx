@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
+  cancelAnimation,
+  runOnJS,
+  runOnUI,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -17,6 +21,7 @@ import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, NO_FONT_PAD } from '@/theme/tokens';
 import { glide, DURATION } from '@/theme/motion';
+import { Bloom } from '@/components/shared/Bloom';
 import {
   CURIOS,
   DUPLICATE_REFUND,
@@ -33,29 +38,48 @@ const POUCH = require('@/assets/curio/pouch.webp');
 // pushing a modal between them would let the balance update land on a screen
 // nobody is looking at.
 //
-// The choreography is anticipation → break → reveal → read, in that order,
-// because the eye needs to be told something is coming before it arrives. Every
-// beat is a delayed spring or timing off one mount effect, so the whole sequence
-// is declared in one place and reads top to bottom.
+// MOUNTED ON THE TAP, before the server has answered (`result` is null until
+// open_pouch returns). The overlay used to appear only after the round trip, and
+// the collection had already put the curio on the shelf by then — standing on the
+// plinth, visible through the fading scrim, before the pouch had even dropped.
+// The shelf now updates when this closes, and the network wait is spent inside
+// the charge instead of on an "OPENING…" button.
+//
+// The choreography is anticipation → charge → lock → reveal:
+//
+//   drop    the pouch lands with weight
+//   open    it bursts into light and white SILHOUETTES of everything in the set
+//           start flicking past (the "charge") — every possible prize, none told.
+//           There is no wind-up shake before this any more: the reel IS the
+//           build-up, and a shake in front of it was the same beat twice.
+//   lock    once the server has picked, the spin slows like a reel and stops on
+//           the prize's silhouette, which pulses once: you can see its shape and
+//           still not know what it is
+//   reveal  flash, and the silhouette fills in with colour, rays, motes, the name
+//
+// The deceleration is ONE eased timing on a float cursor (silhouette index =
+// floor(cursor) mod n), run on the UI thread, which is what makes it slow like a
+// reel instead of stepping. A tick haptic rides each change of silhouette.
 const T = {
-  scrim: 0,
   pouch: 60,
-  shake: 500,
-  flash: 1680,
-  vanish: 1685,
-  item: 1760,
-  burst: 1760,
-  motes: 1770,
-  name: 2080,
-  blurb: 2220,
-  hint: 2360,
-  /** When a tap starts meaning "close" instead of "skip ahead". */
-  settled: 2240,
+  /** Pouch gives, silhouettes begin — just after it has visibly landed. */
+  open: 700,
 };
-/** The wind-up, stretched from 780ms. This is what "too quick" actually was:
- *  the reveal already landed late enough, but 780ms is not long enough for
- *  anticipation to register before the payoff arrives. */
-const SHAKE_MS = 1180;
+/** Silhouettes per second at full spin. */
+const SPIN_RATE = 14;
+/** Full-speed spin before it may start slowing, even when the answer is already in. */
+const MIN_SPIN = 1000;
+/** The reel slowing down. */
+const DECEL_MS = 1800;
+/** Ease-out cubic leaves at 3·steps/duration, so this many steps over DECEL_MS
+ *  leaves at exactly SPIN_RATE: 14 × 1.8 / 3 = 8.4. Derived, so retuning either
+ *  number keeps the hand-off seamless. */
+const DECEL_STEPS = (SPIN_RATE * (DECEL_MS / 1000)) / 3;
+const DECEL_EASE = Easing.out(Easing.cubic);
+/** Stopped on the prize's silhouette, before it is told. */
+const HOLD_MS = 440;
+/** After the reveal flash, when a tap starts meaning "close". */
+const SETTLE_AFTER = 560;
 
 const RAYS = 12;
 const MOTES = 34;
@@ -63,19 +87,46 @@ const MOTES = 34;
  *  twelve rays did not resolve as rays — the whole burst read as one turning
  *  disc. 0.085 is a ~10 degree spoke. */
 const RAY_W = 0.085;
+const SILHOUETTE = '#FFF7E6';
 
-export function PouchReveal({ result, onDone }: { result: PouchResult; onDone: () => void }) {
+/** A fixed shuffle, so the reel never runs in shelf order (which would let a
+ *  regular predict the next shape) yet never reshuffles mid-spin on re-render. */
+function reelOrder(keys: readonly CurioKey[]): CurioKey[] {
+  const h = (s: string) => {
+    let x = 2166136261;
+    for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619);
+    return x >>> 0;
+  };
+  return [...keys].sort((a, b) => h(a) - h(b));
+}
+
+export function PouchReveal({
+  keys,
+  result,
+  onDone,
+}: {
+  /** The set being opened: the reel shows every one of these. */
+  keys: readonly CurioKey[];
+  /** null while open_pouch is still in flight. */
+  result: PouchResult | null;
+  onDone: () => void;
+}) {
   const t = useTheme();
   const reduce = useReducedMotion();
+  const order = useMemo(() => reelOrder(keys), [keys]);
 
   // Every hook runs before any branch below. Putting a `return` above a hook is
   // what caused the "rendered fewer hooks than expected" crash on the
   // session-complete screen, so all of them live up here unconditionally.
   const scrim = useSharedValue(0);
   const drop = useSharedValue(0);
-  const shake = useSharedValue(0);
-  const flash = useSharedValue(0);
   const vanish = useSharedValue(0);
+  const flash = useSharedValue(0);
+  const open = useSharedValue(0);
+  const cursor = useSharedValue(0);
+  const charge = useSharedValue(0);
+  const lock = useSharedValue(0);
+  const revealed = useSharedValue(0);
   const item = useSharedValue(0);
   const burst = useSharedValue(0);
   const spin = useSharedValue(0);
@@ -84,136 +135,246 @@ export function PouchReveal({ result, onDone }: { result: PouchResult; onDone: (
   const name = useSharedValue(0);
   const blurb = useSharedValue(0);
   const hint = useSharedValue(0);
+  const lastTick = useSharedValue(0);
 
   const [settled, setSettled] = useState(false);
+  /** The prize has been shown. Gates the name block's very existence, not just
+   *  its opacity — an invisible Text is still read out by a screen reader. */
+  const [shown, setShown] = useState(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const mountedAt = useRef(Date.now());
+  const decelStarted = useRef(false);
+  const revealedRef = useRef(false);
 
-  const ok = result.ok;
-  const isNew = result.ok && !result.duplicate;
+  const ok = result?.ok === true;
+  const isNew = ok && !result.duplicate;
   // A duplicate that crosses a tier threshold is a promotion, not a
   // consolation, so it gets the loud treatment: rays, gold, success haptic.
   const tierUp =
-    result.ok &&
-    result.duplicate &&
-    curioTier(result.count).index > curioTier(result.count - 1).index;
+    ok && result.duplicate && curioTier(result.count).index > curioTier(result.count - 1).index;
   const loud = isNew || tierUp;
+  const def = ok ? CURIOS[result.key as CurioKey] : undefined;
 
+  const at = (ms: number, fn: () => void) => timers.current.push(setTimeout(fn, ms));
+
+  // ── drop → open, and the full-speed spin. Runs on mount, before the
+  //    answer exists. ─────────────────────────────────────────────────────────
   useEffect(() => {
-    // The refusal state has nothing to reveal, so it just appears.
-    if (!ok || reduce) {
+    if (reduce) {
       scrim.value = 1;
       drop.value = 1;
-      item.value = 1;
-      burst.value = 1;
-      name.value = 1;
-      blurb.value = 1;
-      hint.value = 1;
-      vanish.value = ok ? 1 : 0;
-      setSettled(true);
       return;
     }
-
     scrim.value = withTiming(1, { duration: 240 });
     // Lands with weight: overshoot, then a squash resolved in the style below.
     drop.value = withDelay(T.pouch, glide(1, DURATION.hero));
-    shake.value = withDelay(T.shake, withTiming(1, { duration: SHAKE_MS, easing: Easing.linear }));
+    vanish.value = withDelay(T.open, withTiming(1, { duration: 170, easing: Easing.out(Easing.quad) }));
     flash.value = withDelay(
-      T.flash,
-      withSequence(
-        withTiming(1, { duration: 90, easing: Easing.out(Easing.quad) }),
-        withTiming(0, { duration: 170, easing: Easing.in(Easing.quad) })
-      )
+      T.open,
+      withSequence(withTiming(0.55, { duration: 80 }), withTiming(0, { duration: 200 }))
     );
-    vanish.value = withDelay(T.vanish, withTiming(1, { duration: 170, easing: Easing.out(Easing.quad) }));
-    item.value = withDelay(T.item, glide(1, DURATION.hero));
-    burst.value = withDelay(T.burst, withTiming(1, { duration: 560, easing: Easing.out(Easing.cubic) }));
-    // Slow, continuous — a still starburst reads as a decal, a turning one reads
-    // as light.
-    spin.value = withDelay(
-      T.burst,
-      withRepeat(withTiming(1, { duration: 24000, easing: Easing.linear }), -1, false)
+    open.value = withDelay(T.open, withTiming(1, { duration: 160 }));
+    // Linear and long: the reel spins at full speed until decel() takes over.
+    // Sixty seconds is far past any open_pouch round trip.
+    cursor.value = withDelay(
+      T.open,
+      withTiming(SPIN_RATE * 60, { duration: 60000, easing: Easing.linear })
     );
-    // The inner ring turns the OTHER way, and slower. One ring alone reads as a
-    // rigid wheel; two speeds in opposition read as light.
-    spin2.value = withDelay(
-      T.burst,
-      withRepeat(withTiming(1, { duration: 34000, easing: Easing.linear }), -1, false)
-    );
-    motes.value = withDelay(T.motes, withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) }));
-    name.value = withDelay(T.name, withTiming(1, { duration: 400, easing: Easing.out(Easing.quad) }));
-    blurb.value = withDelay(T.blurb, withTiming(1, { duration: 400, easing: Easing.out(Easing.quad) }));
-    hint.value = withDelay(T.hint, withTiming(1, { duration: 380 }));
+    charge.value = withDelay(T.open, withTiming(0.6, { duration: 2600, easing: Easing.out(Easing.quad) }));
 
-    // Haptics ride the same beats: three rising taps through the shake, then the
-    // payoff. A duplicate gets a flatter thud instead of the success pattern.
-    const tap = (at: number, fn: () => void) => timers.current.push(setTimeout(fn, at));
-    tap(T.shake + 180, () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
-    tap(T.shake + 580, () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
-    tap(T.shake + 940, () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
-    tap(T.flash, () =>
-      loud
-        ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-        : Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-    );
-    tap(T.settled, () => setSettled(true));
-
+    at(T.pouch + 380, () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
+    at(T.open, () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
     return () => {
       timers.current.forEach(clearTimeout);
       timers.current = [];
+      cancelAnimation(cursor);
     };
-  }, [ok, loud, reduce, scrim, drop, shake, flash, vanish, item, burst, spin, spin2, motes, name, blurb, hint]);
+    // Mount only: the answer arriving must not restart the drop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  /** Tapping mid-sequence jumps to the end rather than throwing the reward away. */
-  const skip = () => {
+  // ── the answer arrives: slow the reel onto it ──────────────────────────────
+  useEffect(() => {
+    if (!result || !result.ok || decelStarted.current) return;
+    decelStarted.current = true;
+    if (reduce) {
+      showFinal();
+      return;
+    }
+    const wait = Math.max(0, mountedAt.current + T.open + MIN_SPIN - Date.now());
+    at(wait, decel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
+
+  function decel() {
+    if (!result || !result.ok) return;
+    const n = order.length;
+    const won = order.indexOf(result.key as CurioKey);
+    if (won < 0) {
+      // A key this build cannot draw: nothing to land on, so tell it straight.
+      reveal();
+      return;
+    }
+    // On the UI thread: that is where the spinning cursor actually is. Read from
+    // JS it can lag a frame or more, and a target computed from a stale value
+    // would run the reel BACKWARDS onto the prize.
+    //
+    // Two legs, so the speed never jumps. An ease-out cubic starts at 3x its
+    // average speed, so it must cover exactly DECEL_STEPS to leave at SPIN_RATE.
+    // The reel keeps spinning at full speed until the prize is that far ahead
+    // (at most one lap, under a second), then slows onto it.
+    const ease = DECEL_EASE;
+    runOnUI((count: number, prize: number) => {
+      'worklet';
+      cancelAnimation(cursor);
+      const c = cursor.value;
+      // +0.5 parks the cursor mid-step, so floor() can never flicker to a neighbour.
+      let target = Math.ceil(c + DECEL_STEPS - 0.5);
+      while (((target % count) + count) % count !== prize) target++;
+      const end = target + 0.5;
+      const handoff = end - DECEL_STEPS;
+      cursor.value = withSequence(
+        withTiming(handoff, { duration: ((handoff - c) / SPIN_RATE) * 1000, easing: Easing.linear }),
+        withTiming(end, { duration: DECEL_MS, easing: ease }, (finished) => {
+          if (finished) runOnJS(landed)();
+        })
+      );
+    })(n, won);
+    charge.value = withTiming(1, { duration: DECEL_MS + 900, easing: Easing.in(Easing.quad) });
+  }
+
+  /** The reel has stopped on the prize's silhouette. One pulse, a held breath, then tell. */
+  function landed() {
+    lock.value = withSequence(withTiming(1, { duration: 130 }), withTiming(0, { duration: 300 }));
+    charge.value = withTiming(1, { duration: 200 });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    at(HOLD_MS, reveal);
+  }
+
+  function reveal() {
+    if (revealedRef.current) return;
+    revealedRef.current = true;
+    setShown(true);
+    flash.value = withSequence(
+      withTiming(1, { duration: 90, easing: Easing.out(Easing.quad) }),
+      withTiming(0, { duration: 200, easing: Easing.in(Easing.quad) })
+    );
+    revealed.value = withTiming(1, { duration: 180 });
+    item.value = glide(1, DURATION.hero);
+    burst.value = withTiming(1, { duration: 560, easing: Easing.out(Easing.cubic) });
+    // Slow, continuous — a still starburst reads as a decal, a turning one reads
+    // as light. The inner ring turns the OTHER way, and slower.
+    spin.value = withRepeat(withTiming(1, { duration: 24000, easing: Easing.linear }), -1, false);
+    spin2.value = withRepeat(withTiming(1, { duration: 34000, easing: Easing.linear }), -1, false);
+    motes.value = withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) });
+    name.value = withDelay(300, withTiming(1, { duration: 400, easing: Easing.out(Easing.quad) }));
+    blurb.value = withDelay(440, withTiming(1, { duration: 400, easing: Easing.out(Easing.quad) }));
+    hint.value = withDelay(600, withTiming(1, { duration: 380 }));
+    if (loud) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    else Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    announce();
+    at(SETTLE_AFTER, () => setSettled(true));
+  }
+
+  /** Everything at rest, no motion: reduced motion, or a tap that skips ahead. */
+  function showFinal() {
     timers.current.forEach(clearTimeout);
     timers.current = [];
+    cancelAnimation(cursor);
     scrim.value = 1;
     drop.value = 1;
-    shake.value = 1;
-    flash.value = 0;
     vanish.value = 1;
-    item.value = glide(1, DURATION.base);
-    burst.value = withTiming(1, { duration: 160 });
+    flash.value = 0;
+    open.value = 1;
+    revealed.value = 1;
+    lock.value = 0;
+    item.value = reduce ? 1 : glide(1, DURATION.base);
+    burst.value = reduce ? 1 : withTiming(1, { duration: 160 });
     motes.value = 1;
-    name.value = withTiming(1, { duration: 160 });
-    blurb.value = withTiming(1, { duration: 160 });
-    hint.value = withTiming(1, { duration: 160 });
+    name.value = reduce ? 1 : withTiming(1, { duration: 160 });
+    blurb.value = reduce ? 1 : withTiming(1, { duration: 160 });
+    hint.value = reduce ? 1 : withTiming(1, { duration: 160 });
+    if (!revealedRef.current) {
+      revealedRef.current = true;
+      announce();
+    }
+    setShown(true);
     setSettled(true);
+  }
+
+  function announce() {
+    if (!result || !result.ok) return;
+    const d = CURIOS[result.key as CurioKey];
+    AccessibilityInfo.announceForAccessibility(
+      d ? (result.duplicate ? `Another ${d.name}.` : `You found a ${d.name}.`) : 'Something new.'
+    );
+  }
+
+  /** Tapping mid-sequence jumps to the end rather than throwing the reward away —
+   *  but only once there IS an end: before the server answers, a tap does nothing. */
+  const skip = () => {
+    if (!ok) return;
+    showFinal();
   };
+
+  // A tick per silhouette, throttled so the full-speed spin is a purr rather than
+  // a buzz. Silent until the reel is visible and after the reveal.
+  const tick = () => Haptics.selectionAsync();
+  useAnimatedReaction(
+    () => Math.floor(cursor.value),
+    (cur, prev) => {
+      if (prev === null || cur === prev || open.value < 0.5 || revealed.value > 0) return;
+      const now = Date.now();
+      if (now - lastTick.value < 80) return;
+      lastTick.value = now;
+      runOnJS(tick)();
+    }
+  );
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: scrim.value }));
 
   const pouchStyle = useAnimatedStyle(() => {
-    // Build: ~7 cycles across the window, amplitude ramping so it winds up
-    // rather than rattling at full tilt from the first frame.
-    const s = shake.value;
-    const swing = Math.sin(s * Math.PI * 11) * Math.pow(s, 1.5);
     const land = drop.value;
     return {
       opacity: 1 - vanish.value,
       transform: [
-        { translateY: (1 - land) * -150 + swing * 3 },
-        { rotate: `${swing * 9}deg` },
-        // Squash on landing, then a slow swell through the wind-up, then the pop
-        // as it breaks.
-        { scaleX: (1 + (1 - land) * 0.18) * (1 + s * 0.06) * (1 + vanish.value * 0.35) },
-        { scaleY: (1 - (1 - land) * 0.14) * (1 + s * 0.06) * (1 + vanish.value * 0.35) },
+        { translateY: (1 - land) * -150 },
+        // Squash on landing, then the pop as it gives.
+        { scaleX: (1 + (1 - land) * 0.18) * (1 + vanish.value * 0.4) },
+        { scaleY: (1 - (1 - land) * 0.14) * (1 + vanish.value * 0.4) },
       ],
     };
   });
 
-  const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value * 0.92 }));
+  // Soft and warm, and it GROWS as it fades, so it reads as light blooming out
+  // rather than a disc switched on and off. It was a flat #FFF6E2 circle at 92%:
+  // a hard-edged white plate that looked like a placeholder.
+  const flashStyle = useAnimatedStyle(() => ({
+    opacity: flash.value * 0.62,
+    transform: [{ scale: 0.75 + flash.value * 0.35 }],
+  }));
+
+  // The reel: a soft white glow that brightens as it charges and kicks on the lock.
+  const chargeStyle = useAnimatedStyle(() => ({
+    opacity: open.value * (0.2 + charge.value * 0.55) * (1 - revealed.value),
+    transform: [{ scale: 0.6 + charge.value * 0.3 + lock.value * 0.1 }],
+  }));
+  const reelStyle = useAnimatedStyle(() => ({
+    opacity: open.value * (1 - revealed.value),
+    transform: [{ scale: 0.92 + charge.value * 0.08 + lock.value * 0.12 }],
+  }));
 
   const itemStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, item.value * 2),
-    transform: [{ scale: 0.25 + item.value * 0.75 }],
+    // Grows out of the silhouette's own size rather than from a dot: it is the
+    // same object, now told.
+    transform: [{ scale: 0.86 + item.value * 0.14 }],
   }));
 
   const burstStyle = useAnimatedStyle(() => ({
     opacity: burst.value * (loud ? 1 : 0.5),
     transform: [{ scale: 0.55 + burst.value * 0.45 }, { rotate: `${spin.value * 360}deg` }],
   }));
-
   const burstInnerStyle = useAnimatedStyle(() => ({
     opacity: burst.value * (loud ? 0.9 : 0.4),
     transform: [{ scale: 0.4 + burst.value * 0.44 }, { rotate: `${-spin2.value * 360}deg` }],
@@ -235,7 +396,7 @@ export function PouchReveal({ result, onDone }: { result: PouchResult; onDone: (
   }));
 
   // ── branches: no hooks past this line ─────────────────────────────────────
-  if (!result.ok) {
+  if (result && !result.ok) {
     return (
       <Pressable style={styles.scrimStatic} onPress={onDone} accessibilityRole="button">
         <View style={[styles.card, { backgroundColor: t.bgSec, borderColor: t.border }]}>
@@ -253,8 +414,7 @@ export function PouchReveal({ result, onDone }: { result: PouchResult; onDone: (
     );
   }
 
-  const def = CURIOS[result.key as CurioKey];
-  if (!def) {
+  if (result && result.ok && !def && settled) {
     // The server rolled a key this build cannot draw — only possible if the
     // RPC's list gained an entry that curios.ts did not.
     return (
@@ -271,6 +431,13 @@ export function PouchReveal({ result, onDone }: { result: PouchResult; onDone: (
   }
 
   const tint = loud ? '#F3C24C' : '#9AA7B4';
+  // Nothing about the prize is spoken until it has been shown.
+  const label =
+    ok && def && settled
+      ? result.duplicate
+        ? `Another ${def.name}. ${result.refunded} fireflies back. Tap to close.`
+        : `You found a ${def.name}. ${def.blurb} Tap to close.`
+      : 'Opening a pouch';
 
   return (
     <Animated.View style={[styles.scrimAnim, scrimStyle]}>
@@ -278,11 +445,7 @@ export function PouchReveal({ result, onDone }: { result: PouchResult; onDone: (
         style={styles.sheet}
         onPress={settled ? onDone : skip}
         accessibilityRole="button"
-        accessibilityLabel={
-          result.duplicate
-            ? `Another ${def.name}. ${result.refunded} fireflies back. Tap to close.`
-            : `You found a ${def.name}. ${def.blurb} Tap to close.`
-        }
+        accessibilityLabel={label}
       >
         <View style={styles.stage}>
           {/* Burst sits behind everything on the stage. */}
@@ -294,47 +457,104 @@ export function PouchReveal({ result, onDone }: { result: PouchResult; onDone: (
             <Burst tint={tint} rays={loud} inner />
           </Animated.View>
 
-          <Animated.View style={[styles.slot, itemStyle]} pointerEvents="none">
-            <Image source={def.art} style={styles.fill} contentFit="contain" transition={0} />
+          {/* The charge: a warm white glow behind the reel. */}
+          <Animated.View style={[styles.charge, chargeStyle]} pointerEvents="none">
+            <Burst tint="#FFF4D2" rays={false} />
           </Animated.View>
 
-          {/* Drawn after the curio so the pouch is in front while it still
-              exists; it has vanished by the time the curio appears. */}
+          {/* The reel — every curio in the set as a white silhouette, one shown at
+              a time by the cursor. All mounted up front so a step is an opacity
+              flip on the UI thread, never an image load. */}
+          <Animated.View style={[styles.slot, reelStyle]} pointerEvents="none">
+            {order.map((k, i) => (
+              <ReelFrame key={k} curioKey={k} index={i} count={order.length} cursor={cursor} />
+            ))}
+          </Animated.View>
+
+          {def ? (
+            <Animated.View style={[styles.slot, itemStyle]} pointerEvents="none">
+              <Image source={def.art} style={styles.fill} contentFit="contain" transition={0} />
+            </Animated.View>
+          ) : null}
+
+          {/* Drawn after the reel so the pouch is in front while it still exists;
+              it has burst by the time the silhouettes appear. */}
           <Animated.View style={[styles.slot, pouchStyle]} pointerEvents="none">
             <Image source={POUCH} style={styles.fill} contentFit="contain" transition={0} />
           </Animated.View>
 
           <Motes progress={motes} tint={tint} />
 
-          {result.duplicate ? (
+          {ok && result.duplicate ? (
             <Animated.View style={[styles.refund, refundStyle]} pointerEvents="none">
               <Text style={styles.refundText}>{`+${DUPLICATE_REFUND}`}</Text>
             </Animated.View>
           ) : null}
 
-          {/* A full-stage white wash at the moment the pouch gives. */}
-          <Animated.View style={[styles.flash, flashStyle]} pointerEvents="none" />
+          {/* A full-stage white wash at the moment the pouch gives, and again at the reveal. */}
+          <Animated.View style={[styles.flash, flashStyle]} pointerEvents="none">
+            <Bloom />
+          </Animated.View>
         </View>
 
-        <Animated.View style={nameStyle}>
-          <Text style={[styles.kicker, { color: loud ? '#F3C24C' : 'rgba(247,239,224,0.6)' }]}>
-            {isNew
-              ? 'NEW FIND'
-              : tierUp
-              ? (curioTier(result.count).name ?? '').toUpperCase()
-              : 'ANOTHER ONE'}
-          </Text>
-          <Text style={styles.name}>{def.name}</Text>
-        </Animated.View>
+        {/* Nothing below the stage exists until there is something to say — the
+            name must not be in the tree (or the accessibility tree) before the
+            reveal. */}
+        {ok && def && shown ? (
+          <>
+            <Animated.View style={nameStyle}>
+              <Text style={[styles.kicker, { color: loud ? '#F3C24C' : 'rgba(247,239,224,0.6)' }]}>
+                {isNew
+                  ? 'NEW FIND'
+                  : tierUp
+                  ? (curioTier(result.count).name ?? '').toUpperCase()
+                  : 'ANOTHER ONE'}
+              </Text>
+              <Text style={styles.name}>{def.name}</Text>
+            </Animated.View>
 
-        <Animated.View style={blurbStyle}>
-          <Text style={styles.blurbLight}>{revealCopy(result, def.blurb)}</Text>
-        </Animated.View>
+            <Animated.View style={blurbStyle}>
+              <Text style={styles.blurbLight}>{revealCopy(result, def.blurb)}</Text>
+            </Animated.View>
 
-        <Animated.View style={hintStyle}>
-          <Text style={styles.hintLight}>TAP TO CLOSE</Text>
-        </Animated.View>
+            <Animated.View style={hintStyle}>
+              <Text style={styles.hintLight}>TAP TO CLOSE</Text>
+            </Animated.View>
+          </>
+        ) : (
+          // Holds the height the name block will take, so the stage does not jump
+          // up when it arrives.
+          <View style={styles.placeholder} />
+        )}
       </Pressable>
+    </Animated.View>
+  );
+}
+
+/** One silhouette on the reel: visible only while the cursor is on it. */
+function ReelFrame({
+  curioKey,
+  index,
+  count,
+  cursor,
+}: {
+  curioKey: CurioKey;
+  index: number;
+  count: number;
+  cursor: SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => ({
+    opacity: ((Math.floor(cursor.value) % count) + count) % count === index ? 1 : 0,
+  }));
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, style]}>
+      <Image
+        source={CURIOS[curioKey].art}
+        style={styles.fill}
+        contentFit="contain"
+        transition={0}
+        tintColor={SILHOUETTE}
+      />
     </Animated.View>
   );
 }
@@ -411,7 +631,7 @@ function Burst({ tint, rays, inner }: { tint: string; rays: boolean; inner?: boo
 }
 
 /**
- * Sparks thrown out when the pouch gives.
+ * Sparks thrown out at the reveal.
  *
  * Deterministic angles and distances, so a re-render never reshuffles them
  * mid-flight. They decelerate and fade rather than travelling at constant speed,
@@ -477,7 +697,7 @@ const styles = StyleSheet.create({
   // Scrim, never a blur — house rule.
   scrimAnim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(3,4,6,0.72)',
+    backgroundColor: 'rgba(3,4,6,0.78)',
   },
   scrimStatic: {
     ...StyleSheet.absoluteFill,
@@ -496,19 +716,22 @@ const styles = StyleSheet.create({
   stage: { width: 260, height: 260, alignItems: 'center', justifyContent: 'center' },
   burst: { position: 'absolute', width: 300, height: 300 },
   burstInner: { position: 'absolute', width: 198, height: 198 },
-  // ABSOLUTE, or the pouch and the curio become flex siblings and stack
-  // vertically — 304px of children in a 260px stage, which is why the revealed
-  // item sat above centre with the pouch shoved below it. They have to occupy
-  // the same square.
+  charge: { position: 'absolute', width: 250, height: 250 },
+  // ABSOLUTE, or the pouch, the reel and the curio become flex siblings and stack
+  // vertically. They have to occupy the same square.
   slot: { position: 'absolute', width: 152, height: 152 },
   moteLayer: { position: 'absolute', width: 1, height: 1, alignItems: 'center', justifyContent: 'center' },
   mote: { position: 'absolute' },
-  flash: { ...StyleSheet.absoluteFill, backgroundColor: '#FFF6E2', borderRadius: 130 },
+  // Bigger than the stage so the falloff fades to nothing before any edge.
+  flash: { position: 'absolute', width: 340, height: 340 },
   refund: { position: 'absolute', bottom: 34 },
   refundText: {
     fontFamily: FONTS.monoBold, fontSize: 22, color: '#F3C24C',
     fontVariant: ['tabular-nums'], ...NO_FONT_PAD,
   },
+  // kicker 11 + name 34 + blurb ~42 + hint ~40, so the stage holds still when
+  // the name block replaces this.
+  placeholder: { height: 132 },
   kicker: {
     fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 2.6, textAlign: 'center',
   },

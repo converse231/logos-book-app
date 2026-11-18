@@ -1,3 +1,4 @@
+import type { HostInstance } from 'react-native';
 import {
   createContext,
   useCallback,
@@ -22,7 +23,7 @@ import { EASE } from '@/theme/motion';
 interface Frame { x: number; y: number; width: number; height: number; radius: number }
 
 interface TourContextValue {
-  hostRef: React.RefObject<View | null>;
+  hostRef: React.RefObject<HostInstance | null>;
   register: (key: TourTargetKey, frame: Frame) => void;
   /** Bumped whenever the active step changes, so the target about to be lit
    *  re-measures at its CURRENT position rather than wherever it was at mount. */
@@ -56,7 +57,7 @@ export function useTour(): TourContextValue {
  */
 export function useTourTarget(key: TourTargetKey | null, radius = 12) {
   const { register, measureNonce, hostRef } = useTour();
-  const ref = useRef<View>(null);
+  const ref = useRef<HostInstance>(null);
 
   const measure = useCallback(() => {
     // Null key = this instance isn't a target. Hooks can't be conditional, so
@@ -97,7 +98,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const reduce = useReducedMotion();
   const { width: winW, height: winH } = useWindowDimensions();
 
-  const hostRef = useRef<View>(null);
+  const hostRef = useRef<HostInstance>(null);
   // The host's OWN height, not the window's. Target frames are in host space, so
   // anchoring the tooltip against window height mixes spaces again — and on
   // Android under edge-to-edge the host extends beneath the navigation bar, so it

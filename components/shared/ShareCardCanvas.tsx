@@ -1,3 +1,4 @@
+import type { HostInstance } from 'react-native';
 import { forwardRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BookCover } from './BookCover';
@@ -49,7 +50,7 @@ interface ShareCardCanvasProps {
 //   • feature — cover-led card: hero number + big book cover.
 //   • stats   — Strava-style vertical stack of big numbers over the photo.
 // All text carries a shadow so it stays legible over any background in overlay mode.
-export const ShareCardCanvas = forwardRef<View, ShareCardCanvasProps>(
+export const ShareCardCanvas = forwardRef<HostInstance, ShareCardCanvasProps>(
   ({ mode, layout = 'feature', stats, width, textColor = 'white' }, ref) => {
     const height = width * 1.25; // 4:5
     const isDark = mode === 'dark';

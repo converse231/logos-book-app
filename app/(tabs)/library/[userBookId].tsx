@@ -32,7 +32,9 @@ import { getBookProgress } from '@/components/library/bookProgress';
 import { FinishedDatePicker } from '@/components/library/FinishedDatePicker';
 import { Reveal } from '@/components/shared/Reveal';
 import { extremeRatingPrompt } from '@/lib/ratingPrompt';
+import { formatStars, ratingLabel } from '@/lib/ratingLabels';
 import { STATUS_SHORT } from '@/lib/readingStatus';
+import { HeaderIconButton, HEADER_BUTTON } from '@/components/shared/ScreenHeader';
 
 // A curated set of tinted genre pill colours (bg + fg). Rotates by index so
 // consecutive genres always get different hues without needing a genre→colour map.
@@ -43,16 +45,6 @@ const STATUSES: { key: ReadingStatus; label: string }[] = [
   { key: 'finished', label: STATUS_SHORT.finished },
   { key: 'dnf', label: STATUS_SHORT.dnf },
 ];
-
-const RATING_WORDS: Record<number, string> = {
-  1: 'Not for me',
-  2: 'It was okay',
-  3: 'Liked it',
-  4: 'Really liked it',
-  5: 'It was amazing',
-};
-
-const formatStars = (r: number) => (Number.isInteger(r) ? `${r}` : r.toFixed(1));
 
 type Tab = 'about' | 'reviews';
 
@@ -117,15 +109,7 @@ export default function BookDetail() {
     return (
       <ScreenBackground>
         <View style={[styles.errorTopBar, { paddingTop: insets.top + 6 }]}>
-          <Pressable
-            onPress={() => router.navigate('/(tabs)/library' as Href)}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            style={[styles.roundBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}
-          >
-            <Ionicons name="chevron-back" size={22} color={t.text} />
-          </Pressable>
+          <HeaderIconButton onPress={() => router.navigate('/(tabs)/library' as Href)} />
         </View>
         <ErrorState onRetry={() => setNonce((n) => n + 1)} />
       </ScreenBackground>
@@ -469,7 +453,7 @@ export default function BookDetail() {
               {savingRating
                 ? 'Saving…'
                 : myRating > 0
-                ? `${formatStars(myRating)} · ${RATING_WORDS[Math.ceil(myRating)]}`
+                ? `${formatStars(myRating)} · ${ratingLabel(myRating)}`
                 : 'Tap a star to rate'}
             </Text>
             {/* Secondary on purpose: 'Continue reading' is this screen's one primary.
@@ -935,7 +919,8 @@ const styles = StyleSheet.create({
   skelChips: { flexDirection: 'row', gap: 8 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  roundBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  // Same footprint as ScreenHeader's button; RoundBtn keeps its own press-scale.
+  roundBtn: { width: HEADER_BUTTON, height: HEADER_BUTTON, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
   hero: { alignItems: 'center', justifyContent: 'flex-end', paddingTop: 8, marginBottom: 2 },
   coverShadow: {

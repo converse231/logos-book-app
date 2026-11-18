@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, RADIUS } from '@/theme/tokens';
 import { SheetScaffold } from '@/components/shared/SheetScaffold';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { PressChip } from '@/components/shared/PressChip';
 import { PressRow } from '@/components/shared/PressRow';
 import {

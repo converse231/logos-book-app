@@ -5,14 +5,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, BORDER_WIDTH_THICK, RADIUS } from '@/theme/tokens';
+import { FONTS, FONT_SIZE, LINE_HEIGHT, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, SPACING } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { HomeData, ReadingSession, StatsData, UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { PressBlock } from '@/components/shared/PressBlock';
 import { Q } from '@/components/shared/Q';
 import { Card } from '@/components/shared/Card';
-import { BookCover } from '@/components/shared/BookCover';
 import { StatTile } from '@/components/shared/StatTile';
 import type { IconTint } from '@/components/shared/AppIcon';
 import { Skeleton } from '@/components/shared/Skeleton';
@@ -24,6 +23,11 @@ import { BadgeGrid } from '@/components/stats/BadgeGrid';
 import { AlmostThereBanner } from '@/components/gamification/AlmostThereBanner';
 import { RefreshingOverlay, HIDDEN_SPINNER } from '@/components/shared/RefreshingOverlay';
 import { Reveal } from '@/components/shared/Reveal';
+import { Kicker } from '@/components/shared/Kicker';
+import { SectionHeader } from '@/components/shared/SectionHeader';
+import { SheetScaffold } from '@/components/shared/SheetScaffold';
+import { SessionRow } from '@/components/session/SessionRow';
+import { openSessionDetail } from '@/lib/openSessionDetail';
 
 type Tile = { icon: keyof typeof Ionicons.glyphMap; value: string; label: string; color: string; tint: IconTint };
 
@@ -81,13 +85,17 @@ export default function Stats() {
     );
   }
 
+  // Hero: pages read this calendar year — the one figure Home doesn't show.
+  // Audiobook sessions carry pagesRead null, so they add nothing here.
+  const year = new Date().getFullYear();
+  const pagesThisYear = stats.sessions
+    .filter((s) => s.localDate.startsWith(`${year}-`))
+    .reduce((sum, s) => sum + (s.pagesRead ?? 0), 0);
   const tiles: Tile[] = [
-    { icon: 'reader', value: stats.lifetimePages.toLocaleString(), label: 'Pages read', color: t.accentText, tint: 'accent' },
-    { icon: 'time', value: `${stats.lifetimeHours}h`, label: 'Time read', color: t.ember, tint: 'ember' },
-    { icon: 'library', value: `${stats.booksFinished}`, label: 'Books finished', color: t.gold, tint: 'gold' },
-    { icon: 'speedometer', value: stats.avgPph != null ? `${stats.avgPph}` : '—', label: 'Avg pages/hr', color: t.level, tint: 'lilac' },
     { icon: 'flame', value: `${stats.currentStreak}`, label: 'Current streak', color: t.ember, tint: 'ember' },
     { icon: 'trophy', value: `${stats.longestStreak}`, label: 'Longest streak', color: t.gold, tint: 'gold' },
+    { icon: 'time', value: `${stats.lifetimeHours}h`, label: 'Time read', color: t.ember, tint: 'ember' },
+    { icon: 'speedometer', value: stats.avgPph != null ? `${stats.avgPph}` : '—', label: 'Avg pages/hr', color: t.level, tint: 'lilac' },
   ];
   const rows: Tile[][] = [];
   for (let i = 0; i < tiles.length; i += 2) rows.push(tiles.slice(i, i + 2));
@@ -99,24 +107,9 @@ export default function Stats() {
   const bookById = new Map(books.map((b) => [b.id, b]));
   const daySessions = dayDate ? stats.sessions.filter((s) => s.localDate === dayDate) : [];
 
-  const openSessionDetail = (s: ReadingSession, ub?: UserBook) => {
-    setDayDate(null);
-    router.push({
-      pathname: '/session/detail',
-      params: {
-        sessionId: s.id,
-        title: ub?.book.title ?? 'A book',
-        cover: ub?.book.coverUrl ?? '',
-        format: s.format,
-        startedAt: s.startedAt,
-        durationSeconds: String(s.durationSeconds),
-        pagesRead: s.pagesRead != null ? String(s.pagesRead) : '',
-        minutesListened: s.minutesListened != null ? String(s.minutesListened) : '',
-        pph: s.pph != null ? String(s.pph) : '',
-        isPersonalBest: s.isPersonalBest ? '1' : '',
-        xpAwarded: String(s.xpAwarded),
-      },
-    } as unknown as Href);
+  const openDaySession = (s: ReadingSession, ub?: UserBook) => {
+    setDayDate(null); // an RN Modal stays above a pushed route, so close it first
+    openSessionDetail(s, ub);
   };
 
   const inProgress = stats.badges
@@ -155,18 +148,29 @@ export default function Stats() {
           </Reveal>
         ) : (
           <>
-            {/* The calendar leads: it is the one thing on Stats you can explore, and
-                the totals below it repeat Home's. At 375pt it used to sit entirely
-                below the fold, under six static tiles. */}
+            {/* The calendar leads: it is the one thing on Stats you can explore. At
+                375pt it used to sit entirely below the fold, under six static tiles. */}
             <Reveal index={1}>
               <View style={styles.calendarSection}>
-                <Text style={[styles.calendarLabel, { color: t.textSec }]}>READING ACTIVITY · TAP A DAY</Text>
+                <Kicker style={styles.calendarLabel}>Reading activity · tap a day</Kicker>
                 <StreakCalendar covers={coverDates} onSelectDate={setDayDate} />
               </View>
             </Reveal>
 
             <Reveal index={2}>
               <View style={styles.bento}>
+                <Card padded style={styles.hero}>
+                  <View style={styles.heroHead}>
+                    <Kicker>Pages read in {year}</Kicker>
+                    <AppIcon name="reader" tint="accent" size={22} color={t.accentText} />
+                  </View>
+                  <Text style={[styles.heroValue, { color: t.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                    {pagesThisYear.toLocaleString()}
+                  </Text>
+                  <Text style={[styles.heroSub, { color: t.textSec }]}>
+                    {stats.lifetimePages.toLocaleString()} all time · {stats.booksFinished} {stats.booksFinished === 1 ? 'book' : 'books'} finished
+                  </Text>
+                </Card>
                 {rows.map((row, ri) => (
                   <View key={ri} style={styles.statRow}>
                     {row.map((tile) => (
@@ -210,15 +214,15 @@ export default function Stats() {
         ) : null}
 
         <Reveal index={5}>
-          <Card padded style={styles.sectionCard}>
-            <View style={styles.cardHead}>
-              <Text style={[styles.cardTitle, { color: t.text }]}>Achievements</Text>
-              <Text style={[styles.cardMeta, { color: t.textSec }]}>
-                {unlocked}/{stats.badges.length} earned
-              </Text>
-            </View>
-            <BadgeGrid badges={stats.badges} />
-          </Card>
+          <View style={styles.section}>
+            <SectionHeader
+              title="Achievements"
+              right={<Text style={[styles.sectionMeta, { color: t.textSec }]}>{unlocked}/{stats.badges.length} earned</Text>}
+            />
+            <Card padded>
+              <BadgeGrid badges={stats.badges} />
+            </Card>
+          </View>
         </Reveal>
       </ScrollView>
 
@@ -229,8 +233,7 @@ export default function Stats() {
         sessions={daySessions}
         bookById={bookById}
         onClose={() => setDayDate(null)}
-        onOpen={openSessionDetail}
-        t={t}
+        onOpen={openDaySession}
       />
     </ScreenBackground>
   );
@@ -244,65 +247,27 @@ function DaySessionsSheet({
   bookById,
   onClose,
   onOpen,
-  t,
 }: {
   date: string | null;
   sessions: ReadingSession[];
   bookById: Map<string, UserBook>;
   onClose: () => void;
   onOpen: (s: ReadingSession, ub?: UserBook) => void;
-  t: ReturnType<typeof useTheme>;
 }) {
-  const insets = useSafeAreaInsets();
   if (!date) return null;
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.sheetScrim, { backgroundColor: t.scrim }]}>
-        {/* The scrim is a SIBLING of the sheet, not its parent. As a labelled
-          button wrapping the sheet it made VoiceOver read the whole thing as one
-          element, "Close", and every control inside was unreachable. */}
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
-        {/* Bottom-anchored, so it has to clear the home indicator itself. */}
-        <View style={[styles.sheet, { backgroundColor: t.bg, borderColor: t.border, paddingBottom: 18 + insets.bottom }]}>
-          <View style={[styles.sheetHandle, { backgroundColor: t.border }]} />
-          <Text style={[styles.sheetTitle, { color: t.text }]}>{longDayLabel(date)}</Text>
-          <Text style={[styles.sheetSub, { color: t.textSec }]}>
-            {sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}
-          </Text>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetList}>
-            {sessions.map((s) => {
-              const ub = bookById.get(s.userBookId);
-              const isAudio = s.format === 'audiobook';
-              const minutes = Math.max(1, Math.round(s.durationSeconds / 60));
-              const primary = isAudio
-                ? `${s.minutesListened ?? minutes} min listened`
-                : `${s.pagesRead ?? 0} ${(s.pagesRead ?? 0) === 1 ? 'page' : 'pages'} · ${minutes} min`;
-              return (
-                <Pressable
-                  key={s.id}
-                  onPress={() => onOpen(s, ub)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${ub?.book.title ?? 'A book'}, ${primary}`}
-                  style={({ pressed }) => [styles.dayRow, { borderColor: t.border, backgroundColor: t.bgSec }, pressed && { opacity: 0.75 }]}
-                >
-                  <View style={[styles.dayCoverFrame, { borderColor: t.border }]}>
-                    <BookCover url={ub?.book.coverUrl ?? null} title={ub?.book.title ?? 'Book'} format={s.format} width={38} />
-                  </View>
-                  <View style={styles.dayRowInfo}>
-                    <Text style={[styles.dayRowTitle, { color: t.text }]} numberOfLines={1}>{ub?.book.title ?? 'A book'}</Text>
-                    <Text style={[styles.dayRowStats, { color: t.textSec }]} numberOfLines={1}>{primary}</Text>
-                  </View>
-                  {s.isPersonalBest ? <AppIcon name="trophy" tint="gold" size={14} /> : null}
-                  <Ionicons name="chevron-forward" size={16} color={t.textTer} />
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={[styles.sheetCloseBtn, { borderColor: t.border }]}>
-            <Text style={[styles.sheetCloseText, { color: t.text }]}>CLOSE</Text>
-          </Pressable>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <SheetScaffold title={longDayLabel(date)} onClose={onClose} scroll>
+        <Kicker style={styles.sheetSub}>
+          {sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}
+        </Kicker>
+        <View style={styles.sheetList}>
+          {sessions.map((s) => {
+            const ub = bookById.get(s.userBookId);
+            return <SessionRow key={s.id} session={s} book={ub} onPress={() => onOpen(s, ub)} />;
+          })}
         </View>
-      </View>
+      </SheetScaffold>
     </Modal>
   );
 }
@@ -347,13 +312,10 @@ function StatsSkeleton({ topInset }: { topInset: number }) {
     >
       <Skeleton width={120} height={30} />
       <Skeleton width="100%" height={150} radius={RADIUS.card} />
+      <Skeleton width="100%" height={140} radius={RADIUS.card} />
       <View style={styles.statRow}>
-        <Skeleton width="48%" height={92} radius={14} />
-        <Skeleton width="48%" height={92} radius={14} />
-      </View>
-      <View style={styles.statRow}>
-        <Skeleton width="48%" height={92} radius={14} />
-        <Skeleton width="48%" height={92} radius={14} />
+        <Skeleton width="48%" height={92} radius={RADIUS.md} />
+        <Skeleton width="48%" height={92} radius={RADIUS.md} />
       </View>
       <Skeleton width="100%" height={170} radius={RADIUS.card} />
       <Skeleton width="100%" height={190} radius={RADIUS.card} />
@@ -362,44 +324,34 @@ function StatsSkeleton({ topInset }: { topInset: number }) {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 18, gap: 16 },
+  content: { paddingHorizontal: 18, gap: SPACING[4] },
+  // ponytail: 38 is the shared tab-root title size (Library, Stats, Discover, More); no token step for it.
   title: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 40 },
-  bento: { gap: 12 },
-  statRow: { flexDirection: 'row', gap: 12 },
-  sectionCard: { gap: 16 },
-  cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  cardTitle: { fontFamily: FONTS.uiBold, fontSize: 17 },
-  cardMeta: { fontFamily: FONTS.uiMedium, fontSize: 13, fontVariant: ['tabular-nums'] },
-  calendarSection: { gap: 8 },
-  calendarLabel: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1, marginLeft: 4 },
+  bento: { gap: SPACING[3] },
+  statRow: { flexDirection: 'row', gap: SPACING[3] },
+  hero: { gap: SPACING[1] },
+  heroHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroValue: { fontFamily: FONTS.monoBold, fontSize: FONT_SIZE['4xl'], lineHeight: LINE_HEIGHT['4xl'], fontVariant: ['tabular-nums'] },
+  heroSub: { fontFamily: FONTS.mono, fontSize: FONT_SIZE.sm, fontVariant: ['tabular-nums'] },
+  section: { gap: SPACING[3] },
+  sectionMeta: { fontFamily: FONTS.mono, fontSize: FONT_SIZE.sm, fontVariant: ['tabular-nums'], paddingBottom: 3 },
+  calendarSection: { gap: SPACING[2] },
+  calendarLabel: { marginLeft: SPACING[1] },
 
-  sheetScrim: { flex: 1, justifyContent: 'flex-end' },
-  // Uniform width — a per-side border plus a radius makes RN paint the corner
-  // arcs into the top edge (a thick black cap above the sheet).
-  sheet: { maxHeight: '80%', borderWidth: 3, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingTop: 10, paddingHorizontal: 18, paddingBottom: 18, gap: 4 },
-  sheetHandle: { width: 44, height: 5, borderRadius: RADIUS.md, alignSelf: 'center', marginBottom: 10 },
-  sheetTitle: { fontFamily: FONTS.serifBold, fontSize: 25, letterSpacing: 0 },
-  sheetSub: { fontFamily: FONTS.mono, fontSize: 12, marginBottom: 8 },
-  sheetList: { gap: 10, paddingBottom: 8 },
-  dayRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: RADIUS.md, borderWidth: 2 },
-  dayCoverFrame: { borderWidth: 2, borderRadius: RADIUS.md },
-  dayRowInfo: { flex: 1, gap: 3 },
-  dayRowTitle: { fontFamily: FONTS.uiBold, fontSize: 15 },
-  dayRowStats: { fontFamily: FONTS.mono, fontSize: 12 },
-  sheetCloseBtn: { height: 50, borderRadius: RADIUS.md, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
-  sheetCloseText: { fontFamily: FONTS.uiBold, fontSize: 14, letterSpacing: 0.8 },
+  sheetSub: { marginBottom: SPACING[3] },
+  sheetList: { gap: 10, paddingBottom: SPACING[2] },
   historyRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16,
-    borderRadius: RADIUS.md, borderWidth: 2,
+    flexDirection: 'row', alignItems: 'center', gap: SPACING[3], padding: SPACING[4],
+    borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH,
   },
   historyText: { flex: 1, gap: 2 },
   historyTitle: { fontFamily: FONTS.uiBold, fontSize: 15 },
-  historySub: { fontFamily: FONTS.uiMedium, fontSize: 12 },
+  historySub: { fontFamily: FONTS.uiMedium, fontSize: FONT_SIZE.sm },
 
-  emptyCard: { alignItems: 'center', gap: 12, padding: 28, borderRadius: RADIUS.card, borderWidth: 2 },
+  emptyCard: { alignItems: 'center', gap: SPACING[3], padding: 28, borderRadius: RADIUS.card, borderWidth: BORDER_WIDTH },
   emptyTitle: { fontFamily: FONTS.serifBold, fontSize: 24, lineHeight: 26 },
-  emptyBody: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  emptyCtaWrap: { marginTop: 4 },
-  emptyCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 20, height: 48, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK },
+  emptyBody: { fontFamily: FONTS.uiRegular, fontSize: FONT_SIZE.md, lineHeight: LINE_HEIGHT.md, textAlign: 'center' },
+  emptyCtaWrap: { marginTop: SPACING[1] },
+  emptyCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING[2], paddingHorizontal: SPACING[5], height: 48, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK },
   emptyCtaText: { fontFamily: FONTS.uiBold, fontSize: 15 },
 });

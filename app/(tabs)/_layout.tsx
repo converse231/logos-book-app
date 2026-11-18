@@ -68,8 +68,10 @@ function TabIcon({
 // Bottom tab bar: Home · Library · [Record] · Discover · More. The centre slot
 // is a non-interactive spacer that reserves space for the raised gradient FAB
 // (the core "record a session" action) so it never overlaps a real tab. Stats
-// and Profile are kept routable (href: null) and surfaced from the More hub.
+// and Profile are kept routable (button hidden, see OFF_BAR) and surfaced from the More hub.
 // Height accounts for the home indicator via the safe-area inset.
+const OFF_BAR = { tabBarButton: () => null, tabBarItemStyle: { display: 'none' as const } };
+
 export default function TabsLayout() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -147,9 +149,13 @@ export default function TabsLayout() {
             ),
           }}
         />
-        {/* Routable but off the bar — reached from the More hub. */}
-        <Tabs.Screen name="stats" options={{ href: null }} />
-        <Tabs.Screen name="profile" options={{ href: null }} />
+        {/* Routable but off the bar — reached from the More hub. NOT `href: null`:
+            since SDK 58, expo-router treats an href-null tab as hidden and, when one
+            is focused, replaces it with the initial tab (useVisibleTabsWithRedirect),
+            so Stats, Profile and Settings all bounced straight back to Home. Hiding
+            only the button keeps the route "visible" to the router. */}
+        <Tabs.Screen name="stats" options={OFF_BAR} />
+        <Tabs.Screen name="profile" options={OFF_BAR} />
       </Tabs>
 
       <SessionFab />

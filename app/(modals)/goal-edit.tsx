@@ -10,7 +10,7 @@ import { useApi } from '@/services/ApiContext';
 import { ReadingGoal } from '@/services/types';
 import { SheetScaffold } from '@/components/shared/SheetScaffold';
 import { Stepper } from '@/components/onboarding/Stepper';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { useReadingProjection } from '@/hooks/useReadingProjection';
 
 const PRESETS = [6, 12, 24, 52];

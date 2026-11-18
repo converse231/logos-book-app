@@ -37,19 +37,7 @@ export function ScreenHeader({ title, subtitle, onBack, right, style }: ScreenHe
   const router = useRouter();
   return (
     <View style={[styles.bar, style]}>
-      <Pressable
-        onPress={onBack ?? (() => router.back())}
-        hitSlop={12}
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-        style={({ pressed }) => [
-          styles.button,
-          { backgroundColor: t.bgSec, borderColor: t.border },
-          pressed && styles.pressed,
-        ]}
-      >
-        <Ionicons name="chevron-back" size={22} color={t.text} />
-      </Pressable>
+      <HeaderIconButton onPress={onBack ?? (() => router.back())} />
       <View style={styles.titleBlock} accessibilityRole="header">
         <Text style={[styles.title, { color: t.text }]} numberOfLines={1}>
           {title}
@@ -62,6 +50,41 @@ export function ScreenHeader({ title, subtitle, onBack, right, style }: ScreenHe
       </View>
       {right ?? <View style={styles.spacer} />}
     </View>
+  );
+}
+
+/*
+ * The header's round button on its own, for screens that can't take the whole bar:
+ * floating over a hero image, or a modal's close in the top corner. One size,
+ * border and fill everywhere; 42dp + hitSlop 12 clears the 44pt minimum target.
+ */
+export function HeaderIconButton({
+  onPress,
+  icon = 'chevron-back',
+  accessibilityLabel = 'Back',
+  style,
+}: {
+  onPress: () => void;
+  icon?: keyof typeof Ionicons.glyphMap;
+  accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={12}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: t.bgSec, borderColor: t.border },
+        pressed && styles.pressed,
+        style,
+      ]}
+    >
+      <Ionicons name={icon} size={22} color={t.text} />
+    </Pressable>
   );
 }
 

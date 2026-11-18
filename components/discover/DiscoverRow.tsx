@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
   wrap: { gap: 10 },
   head: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingHorizontal: 18 },
   headText: { flex: 1, gap: 1 },
-  title: { fontFamily: FONTS.displayBold, fontSize: 20, letterSpacing: -0.3 },
+  title: { fontFamily: FONTS.serifBold, fontSize: 26, lineHeight: 28 }, // matches SectionHeader
   subtitle: { fontFamily: FONTS.uiRegular, fontSize: 13 },
   seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingBottom: 2 },
   seeAllText: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 0.5 },

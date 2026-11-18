@@ -1,6 +1,6 @@
+import type { HostInstance } from 'react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   LayoutChangeEvent,
   Platform,
   Pressable,
@@ -13,16 +13,16 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 import * as MediaLibrary from 'expo-media-library';
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { CENTER_COLUMN_FILL } from '@/theme/layout';
 import { CardTextColor } from '@/services/cardColors';
 import { CardColorPicker, PreviewChecker } from '@/components/shared/CardColorPicker';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS } from '@/theme/tokens';
+import { FONTS, PALETTE, BORDER_WIDTH, RADIUS } from '@/theme/tokens';
 import { BookFormat } from '@/services/types';
 import { ReviewShareCanvas, ReviewCardStats, ReviewCardLayout } from '@/components/shared/ReviewShareCanvas';
-import { PressBlock } from '@/components/shared/PressBlock';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
+import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 
 type Mode = 'transparent' | 'dark';
 type SaveStatus = 'idle' | 'working' | 'saved' | 'denied' | 'error';
@@ -49,7 +49,7 @@ export default function ShareReview() {
   const [textColor, setTextColor] = useState<CardTextColor>('white');
   const [status, setStatus] = useState<SaveStatus>('idle');
 
-  const shotRef = useRef<View>(null);
+  const shotRef = useRef<HostInstance>(null);
   const [perm, requestPerm] = MediaLibrary.usePermissions({ writeOnly: true, granularPermissions: ['photo'] });
 
   useEffect(() => { setStatus('idle'); }, [layout, textColor]);
@@ -123,15 +123,7 @@ export default function ShareReview() {
       <View style={styles.column}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: t.text }]}>Share your review</Text>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          style={[styles.closeBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}
-        >
-          <Ionicons name="close" size={22} color={t.text} />
-        </Pressable>
+        <HeaderIconButton icon="close" accessibilityLabel="Close" onPress={() => router.back()} />
       </View>
 
       <View style={styles.previewArea} onLayout={onPreviewLayout}>
@@ -155,31 +147,22 @@ export default function ShareReview() {
       </View>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-        <PressBlock
+        <PrimaryButton
+          label={status === 'saved' ? 'Saved' : 'Save to Photos'}
+          icon={status === 'saved' ? 'checkmark' : 'download-outline'}
           onPress={saveToPhotos}
-          disabled={status === 'working'}
+          loading={status === 'working'}
           accessibilityLabel="Save to Photos"
-          style={[styles.saveBtn, { backgroundColor: t.accent }, status === 'working' && styles.btnBusy]}
-        >
-          {status === 'working' ? (
-            <ActivityIndicator color={PALETTE.onAccent} />
-          ) : (
-            <>
-              <Ionicons name={status === 'saved' ? 'checkmark' : 'download-outline'} size={20} color={PALETTE.onAccent} />
-              <Text style={styles.saveText}>{status === 'saved' ? 'SAVED' : 'SAVE TO PHOTOS'}</Text>
-            </>
-          )}
-        </PressBlock>
+        />
 
-        <PressBlock
+        <PrimaryButton
+          label="Share"
+          icon="share-social-outline"
+          variant="secondary"
+          size="md"
           onPress={onShare}
-          haptic="light"
           accessibilityLabel="Share your review"
-          style={[styles.shareBtn, { borderColor: t.border, backgroundColor: t.bgSec }]}
-        >
-          <Ionicons name="share-social-outline" size={18} color={t.text} />
-          <Text style={[styles.shareText, { color: t.text }]}>SHARE</Text>
-        </PressBlock>
+        />
 
         <Text style={[styles.note, { color: status === 'denied' || status === 'error' ? t.danger : t.textTer }]}>
           {statusLine[status]}
@@ -235,7 +218,6 @@ const styles = StyleSheet.create({
   column: CENTER_COLUMN_FILL,
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
   title: { fontFamily: FONTS.uiBold, fontSize: 22 },
-  closeBtn: { width: 40, height: 40, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
   previewArea: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', paddingVertical: 12, marginTop: 12 },
   previewBox: { borderRadius: RADIUS.md, overflow: 'hidden', padding: 10, alignItems: 'center', justifyContent: 'center' },
@@ -248,11 +230,6 @@ const styles = StyleSheet.create({
   segItemText: { fontFamily: FONTS.uiSemiBold, fontSize: 14 },
 
   footer: { paddingHorizontal: 24, paddingTop: 14, gap: 12 },
-  saveBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 54, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK, borderColor: INK },
-  saveText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 0.8, color: PALETTE.onAccent },
-  btnBusy: { opacity: 0.7 },
-  shareBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 50, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH },
-  shareText: { fontFamily: FONTS.uiBold, fontSize: 14, letterSpacing: 0.5 },
   note: { fontFamily: FONTS.uiRegular, fontSize: 12, textAlign: 'center', marginTop: 2 },
   offscreen: { position: 'absolute', left: -100000, top: 0 },
 });

@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS } from '@/theme/tokens';
+import { FONTS, BORDER_WIDTH_THICK, RADIUS } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { ReadingCarousel } from '@/components/session/ReadingCarousel';
-import { PressBlock } from '@/components/shared/PressBlock';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
+import { HeaderIconButton } from '@/components/shared/ScreenHeader';
+import { AppIcon } from '@/components/shared/AppIcon';
 import { LoadingIndicator } from '@/components/shared/LoadingIndicator';
 import { localDateString, uuidv4 } from '@/stores/sessionStore';
 import { sendOrQueue } from '@/lib/sessionQueue';
@@ -101,12 +103,10 @@ export default function ReadToday() {
           {/* A kicker, not a chip: bordered and filled beside the close button, it
               read as a second control. */}
           <View style={styles.tag}>
-            <Ionicons name="flame" size={13} color={t.accentText} />
+            <AppIcon name="flame" tint="ember" size={13} />
             <Text style={[styles.tagText, { color: t.accentText }]}>I READ TODAY</Text>
           </View>
-          <Pressable onPress={close} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" style={[styles.closeBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}>
-            <Ionicons name="close" size={22} color={t.text} />
-          </Pressable>
+          <HeaderIconButton icon="close" accessibilityLabel="Close" onPress={close} />
         </View>
 
         {books === null || alreadyRead === null ? (
@@ -118,18 +118,17 @@ export default function ReadToday() {
             </View>
             <Text style={[styles.title, { color: t.text }]}>You’ve already read today</Text>
             <Text style={[styles.subtitle, { color: t.textSec }]}>Your streak is safe — see you tomorrow.</Text>
-            <PressBlock onPress={close} accessibilityLabel="Done" containerStyle={styles.emptyBtnWrap} style={[styles.logBtn, { backgroundColor: t.accent }]}>
-              <Text style={styles.logBtnText}>DONE</Text>
-            </PressBlock>
+            <View style={styles.emptyBtnWrap}>
+              <PrimaryButton label="Done" onPress={close} />
+            </View>
           </View>
         ) : books.length === 0 ? (
           <View style={styles.center}>
             <Text style={[styles.title, { color: t.text }]}>No books yet</Text>
             <Text style={[styles.subtitle, { color: t.textSec }]}>Add a book first, then you can log your reading.</Text>
-            <PressBlock onPress={() => router.replace('/(modals)/add-book' as Href)} accessibilityLabel="Add a book" containerStyle={styles.emptyBtnWrap} style={[styles.logBtn, { backgroundColor: t.accent }]}>
-              <Ionicons name="add" size={18} color={t.onAccent} />
-              <Text style={styles.logBtnText}>ADD A BOOK</Text>
-            </PressBlock>
+            <View style={styles.emptyBtnWrap}>
+              <PrimaryButton label="Add a book" icon="add" onPress={() => router.replace('/(modals)/add-book' as Href)} />
+            </View>
           </View>
         ) : (
           <>
@@ -164,17 +163,13 @@ export default function ReadToday() {
                   <Text style={[styles.errorText, { color: t.danger }]}>{error}</Text>
                 </View>
               ) : null}
-              <PressBlock
+              <PrimaryButton
+                label="Log this read"
+                icon="flame"
                 onPress={logReading}
-                disabled={!selected || logging}
-                accessibilityLabel="Log this read"
-                style={[styles.logBtn, { backgroundColor: selected ? t.accent : t.bgTer }]}
-              >
-                <Ionicons name="flame" size={18} color={selected ? t.onAccent : t.textTer} />
-                <Text style={[styles.logBtnText, { color: selected ? '#FFFFFF' : t.textTer }]}>
-                  {logging ? 'LOGGING…' : 'LOG THIS READ'}
-                </Text>
-              </PressBlock>
+                loading={logging}
+                disabled={!selected}
+              />
             </View>
           </>
         )}
@@ -188,7 +183,6 @@ const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   tagText: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 1.5 },
-  closeBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 16 },
   doneIcon: { width: 72, height: 72, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
@@ -205,6 +199,4 @@ const styles = StyleSheet.create({
   errorBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK },
   errorText: { flex: 1, fontFamily: FONTS.uiMedium, fontSize: 13, lineHeight: 18 },
   emptyBtnWrap: { marginTop: 8 },
-  logBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 54, paddingHorizontal: 20, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK, borderColor: '#241E19' },
-  logBtnText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, color: '#FFFFFF' },
 });

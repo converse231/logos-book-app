@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Keyboard,
   Pressable,
@@ -25,7 +24,8 @@ import { endReadingActivity } from '@/lib/liveActivity';
 import { sendOrQueue } from '@/lib/sessionQueue';
 import { clearActiveSession } from '@/lib/activeSession';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
-import { PressBlock } from '@/components/shared/PressBlock';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
+import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 
 // Session Review — the step between finishing and celebrating.
 //
@@ -89,15 +89,7 @@ export default function SessionReview() {
       <ScreenBackground>
         <View style={styles.empty}>
           <Text style={[styles.emptyText, { color: t.textSec }]}>This session is no longer available.</Text>
-          <PressBlock
-            onPress={() => router.dismissTo('/(tabs)/home' as Href)}
-            accessibilityLabel="Go home"
-            // saveBtn is built for a full-width footer and has no side padding; in
-            // this centred column it shrank to the label and clipped "GO HOME".
-            style={[styles.saveBtn, { backgroundColor: t.accent, borderColor: INK, paddingHorizontal: 28 }]}
-          >
-            <Text style={styles.saveText}>GO HOME</Text>
-          </PressBlock>
+          <PrimaryButton label="Go home" onPress={() => router.dismissTo('/(tabs)/home' as Href)} />
         </View>
       </ScreenBackground>
     );
@@ -230,15 +222,7 @@ export default function SessionReview() {
     <ScreenBackground>
       <View style={[styles.root, { paddingTop: insets.top + 6 }]}>
         <View style={styles.header}>
-          <Pressable
-            onPress={() => router.back()}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Back to session"
-            style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
-          >
-            <Ionicons name="chevron-back" size={22} color={t.text} />
-          </Pressable>
+          <HeaderIconButton onPress={() => router.back()} accessibilityLabel="Back to session" />
           <Text style={[styles.headerTitle, { color: t.textSec }]}>REVIEW SESSION</Text>
         </View>
 
@@ -336,24 +320,13 @@ export default function SessionReview() {
         </ScrollView>
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-          <PressBlock
-            emphasis="primary"
+          <PrimaryButton
+            label="Save session"
             onPress={save}
-            disabled={submitting || !canSave}
+            loading={submitting}
+            disabled={!canSave}
             accessibilityLabel={canSave ? 'Save session' : 'Enter the page you finished on to save'}
-            accessibilityState={{ disabled: !canSave }}
-            style={[
-              styles.saveBtn,
-              { backgroundColor: canSave ? t.accent : t.bgTer, borderColor: INK },
-              (submitting || !canSave) && { opacity: 0.6 },
-            ]}
-          >
-            {submitting ? (
-              <ActivityIndicator color={PALETTE.onAccent} />
-            ) : (
-              <Text style={styles.saveText}>SAVE SESSION</Text>
-            )}
-          </PressBlock>
+          />
           <Pressable
             onPress={discard}
             disabled={submitting}
@@ -426,8 +399,7 @@ function Derived({ value, label, t }: { value: string; label: string; t: ReturnT
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: { ...CENTER_COLUMN, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, paddingBottom: 10 },
-  back: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', marginLeft: -8 },
+  header: { ...CENTER_COLUMN, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingBottom: 10 },
   headerTitle: { fontFamily: FONTS.monoMedium, fontSize: 11, letterSpacing: 1.6 },
 
   scroll: { ...CENTER_COLUMN, paddingHorizontal: 18, gap: 12 },
@@ -474,8 +446,6 @@ const styles = StyleSheet.create({
   finishSub: { fontFamily: FONTS.uiRegular, fontSize: 11.5, lineHeight: 16, marginTop: 2 },
 
   footer: { ...CENTER_COLUMN, paddingHorizontal: 18, paddingTop: 10, gap: 4 },
-  saveBtn: { minHeight: 54, alignItems: 'center', justifyContent: 'center', borderWidth: BORDER_WIDTH_THICK, borderRadius: RADIUS.md },
-  saveText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, color: PALETTE.onAccent, ...NO_FONT_PAD },
   discard: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   discardText: { fontFamily: FONTS.uiSemiBold, fontSize: 13, letterSpacing: 0.3 },
 

@@ -1,8 +1,9 @@
-import { Redirect, type Href } from 'expo-router';
+import type { Href } from 'expo-router';
+import { ReturnTo } from '@/components/navigation/ReturnTo';
 
 // Insight history has no screen yet — insights surface on session-complete and in
-// Stats. Redirect rather than render the old "F4" placeholder, which shipped as a
-// live route on quire://insights.
+// Stats. Return there rather than render the old "F4" placeholder, which shipped as
+// a live route on quire://insights.
 export default function InsightsRedirect() {
-  return <Redirect href={'/(tabs)/stats' as Href} />;
+  return <ReturnTo href={'/(tabs)/stats' as Href} />;
 }

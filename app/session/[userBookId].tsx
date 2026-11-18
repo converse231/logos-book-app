@@ -1,3 +1,4 @@
+import type { ScrollViewInstance } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -83,7 +84,7 @@ export default function SessionTracker() {
   const [loadError, setLoadError] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
-  const readyScrollRef = useRef<ScrollView>(null);
+  const readyScrollRef = useRef<ScrollViewInstance>(null);
   const readyViewportH = useRef(0);
   const readyContentH = useRef(0);
   const hintIfClipped = () => {

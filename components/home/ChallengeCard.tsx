@@ -21,13 +21,16 @@ export interface ChallengeCardProps {
 // ember streak · lilac milestone.
 export function ChallengeCard({ tone, icon, kicker, title, footer, progress, onPress }: ChallengeCardProps) {
   const t = useTheme();
-  // `art` is just the tone under the name the icon registry uses — the card's hue
-  // and its icon's hue are the same decision, so they can't drift apart.
+  // `art` is the tone under the name the icon registry uses — the card's hue and
+  // its icon's hue are the same decision, so they can't drift apart.
+  // Lilac is the exception: no glyph is painted in lilac except speedometer, so a
+  // lilac `art` fell through to a vector ribbon beside painted siblings. Ink art
+  // (ribbon/flash/trophy all exist in ink) keeps the carousel one drawing style.
   const TONE = {
     coral: { color: t.accentText, soft: t.accentMuted, art: 'accent' },
-    gold: { color: t.gold, soft: 'rgba(243,194,60,0.16)', art: 'gold' },
-    ember: { color: t.ember, soft: 'rgba(242,145,63,0.16)', art: 'ember' },
-    lilac: { color: t.level, soft: 'rgba(154,123,214,0.18)', art: 'lilac' },
+    gold: { color: t.gold, soft: t.goldMuted, art: 'gold' },
+    ember: { color: t.ember, soft: t.emberMuted, art: 'ember' },
+    lilac: { color: t.level, soft: t.levelMuted, art: 'ink' },
   } as const;
   const { color, soft, art } = TONE[tone];
 

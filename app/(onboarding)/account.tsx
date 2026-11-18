@@ -1,3 +1,4 @@
+import type { ScrollViewInstance } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Pressable,
@@ -18,7 +19,7 @@ import { useAppStore } from '@/stores/appStore';
 import { TOTAL_STEPS, useOnboardingStore } from '@/stores/onboardingStore';
 import { OnboardingScaffold } from '@/components/onboarding/OnboardingScaffold';
 import { PasswordInput } from '@/components/shared/PasswordInput';
-import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
 
@@ -189,7 +190,7 @@ export default function Account() {
   // only the primary action, and a focused field is scrolled to the top of what
   // is left. Scrolled twice: once now, and once after the keyboard has shrunk the
   // viewport — only then can the scroll view reach an offset that far down.
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const bodyY = useRef(0);
   const fieldY = useRef<Record<'email' | 'password', number>>({ email: 0, password: 0 });
   const reveal = (field: 'email' | 'password') => {

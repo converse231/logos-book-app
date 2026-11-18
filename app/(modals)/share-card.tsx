@@ -1,6 +1,6 @@
+import type { HostInstance, ScrollViewInstance } from 'react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -16,18 +16,18 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 import * as MediaLibrary from 'expo-media-library';
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { CENTER_COLUMN_FILL } from '@/theme/layout';
 import { CardTextColor } from '@/services/cardColors';
 import { CardColorPicker, PreviewChecker } from '@/components/shared/CardColorPicker';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, NO_FONT_PAD, RADIUS } from '@/theme/tokens';
+import { FONTS, NO_FONT_PAD, RADIUS } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { useSessionStore } from '@/stores/sessionStore';
 import { CardVariant } from '@/services/types';
 import { ShareCardCanvas, CardStats, CardLayout } from '@/components/shared/ShareCardCanvas';
-import { PressBlock } from '@/components/shared/PressBlock';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
+import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 
 type Mode = 'transparent' | 'dark';
 type SaveStatus = 'idle' | 'working' | 'saved' | 'denied' | 'error';
@@ -73,8 +73,8 @@ export default function ShareCard() {
   const [status, setStatus] = useState<SaveStatus>('idle');
 
   // Off-screen, full-resolution target that the capture reads from.
-  const shotRef = useRef<View>(null);
-  const styleScrollRef = useRef<ScrollView>(null);
+  const shotRef = useRef<HostInstance>(null);
+  const styleScrollRef = useRef<ScrollViewInstance>(null);
   const [perm, requestPerm] = MediaLibrary.usePermissions({ writeOnly: true, granularPermissions: ['photo'] });
 
   useEffect(() => {
@@ -290,15 +290,7 @@ export default function ShareCard() {
       {/* Header */}
       <View style={styles.header}>
         <Text style={[styles.title, { color: t.text }]}>Share your reading</Text>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          style={[styles.closeBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}
-        >
-          <Ionicons name="close" size={22} color={t.text} />
-        </Pressable>
+        <HeaderIconButton icon="close" accessibilityLabel="Close" onPress={() => router.back()} />
       </View>
 
       {/* Preview — a swipeable carousel, one page per style. */}
@@ -367,35 +359,22 @@ export default function ShareCard() {
 
       {/* Actions */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-        <PressBlock
+        <PrimaryButton
+          label={status === 'saved' ? 'Saved' : 'Save to Photos'}
+          icon={status === 'saved' ? 'checkmark' : 'download-outline'}
           onPress={saveToPhotos}
-          disabled={status === 'working'}
+          loading={status === 'working'}
           accessibilityLabel="Save to Photos"
-          style={[styles.saveBtn, { backgroundColor: t.accent }, status === 'working' && styles.btnBusy]}
-        >
-          {status === 'working' ? (
-            <ActivityIndicator color={PALETTE.onAccent} />
-          ) : (
-            <>
-              <Ionicons
-                name={status === 'saved' ? 'checkmark' : 'download-outline'}
-                size={20}
-                color={PALETTE.onAccent}
-              />
-              <Text style={styles.saveText}>{status === 'saved' ? 'SAVED' : 'SAVE TO PHOTOS'}</Text>
-            </>
-          )}
-        </PressBlock>
+        />
 
-        <PressBlock
+        <PrimaryButton
+          label="Share"
+          icon="share-social-outline"
+          variant="secondary"
+          size="md"
           onPress={onShare}
-          haptic="light"
           accessibilityLabel="Share your reading card"
-          style={[styles.shareBtn, { borderColor: t.border, backgroundColor: t.bgSec }]}
-        >
-          <Ionicons name="share-social-outline" size={18} color={t.text} />
-          <Text style={[styles.shareText, { color: t.text }]}>SHARE</Text>
-        </PressBlock>
+        />
 
         <Text
           style={[
@@ -436,7 +415,6 @@ const styles = StyleSheet.create({
   fallbackLink: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
   title: { fontFamily: FONTS.uiBold, fontSize: 22 },
-  closeBtn: { width: 40, height: 40, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
   previewArea: { flex: 1, overflow: 'hidden', paddingVertical: 12, marginTop: 12 },
   carousel: { flex: 1 },
@@ -452,22 +430,6 @@ const styles = StyleSheet.create({
 
   colorWrap: { paddingHorizontal: 24, paddingTop: 14 },
   footer: { paddingHorizontal: 24, paddingTop: 14, gap: 12 },
-  saveBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 54,
-    borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK, borderColor: INK,
-  },
-  saveText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 0.8, color: PALETTE.onAccent },
-  btnBusy: { opacity: 0.7 },
-  shareBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 50,
-    borderRadius: RADIUS.md,
-    borderWidth: BORDER_WIDTH,
-  },
-  shareText: { fontFamily: FONTS.uiBold, fontSize: 14, letterSpacing: 0.5 },
   note: { fontFamily: FONTS.uiRegular, fontSize: 12, textAlign: 'center', marginTop: 2 },
   offscreen: { position: 'absolute', left: -100000, top: 0 },
 });

@@ -1,3 +1,4 @@
+import type { ScrollViewInstance } from 'react-native';
 import { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
@@ -29,7 +30,7 @@ interface OnboardingScaffoldProps {
   titleFont?: 'display' | 'ui';
   scroll?: boolean;
   /** Lets a step scroll a focused field into view above the keyboard. */
-  scrollRef?: React.Ref<ScrollView>;
+  scrollRef?: React.Ref<ScrollViewInstance>;
 }
 
 // Shared one-question-per-screen layout: safe-area top bar (back + progress),

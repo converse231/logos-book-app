@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ScrollViewInstance } from 'react-native';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -100,7 +101,8 @@ export default function CollectionScreen() {
   const [owned, setOwned] = useState<OwnedCurio[] | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
   const [opening, setOpening] = useState(false);
-  const [reveal, setReveal] = useState<PouchResult | null>(null);
+  // `result` is null while open_pouch is in flight — the overlay is already up.
+  const [reveal, setReveal] = useState<{ keys: readonly CurioKey[]; result: PouchResult | null } | null>(null);
   const [index, setIndex] = useState(initialIndex);
   // One selection per shelf, so swiping away and back keeps what you were
   // looking at instead of resetting the other room.
@@ -110,7 +112,7 @@ export default function CollectionScreen() {
 
   const set = SETS[index];
   const pager = useRef<Animated.ScrollView>(null);
-  const pages = useRef<Record<string, ScrollView | null>>({});
+  const pages = useRef<Record<string, ScrollViewInstance | null>>({});
 
   useFocusEffect(
     useCallback(() => {
@@ -182,6 +184,11 @@ export default function CollectionScreen() {
     if (inFlight.current) return;
     inFlight.current = true;
     setOpening(true);
+    const keys = set.keys;
+    // The overlay opens on the TAP with no result yet: the pouch drops and the
+    // silhouette reel charges while the server rolls. It used to open only after
+    // the round trip, with the shelf already updated behind its fading scrim.
+    setReveal({ keys, result: null });
     try {
       const r = await api.openPouch(set.id);
       if (r.ok) {
@@ -189,28 +196,41 @@ export default function CollectionScreen() {
         // Without this, spending leaves `seen` above the balance and Home's
         // badge stays dark through the next few sessions' earnings.
         markFirefliesSeen(r.fireflies);
-        // Fold the result in rather than refetching, and select it: the reveal
-        // closes onto the curio standing on the plinth, on the shelf it came
-        // from, with that page's count already ticked up.
-        setOwned((prev) => {
-          const list = prev ?? [];
-          return list.some((c) => c.key === r.key)
-            ? list.map((c) => (c.key === r.key ? { ...c, count: r.count } : c))
-            : [...list, { key: r.key, count: r.count, firstFoundAt: new Date().toISOString() }];
-        });
-        setPicked((p) => ({ ...p, [setOf(r.key)]: r.key as CurioKey }));
+        // The shelf is NOT touched here — see closeReveal.
       }
-      setReveal(r);
+      setReveal({ keys, result: r });
     } catch (e) {
       console.warn('[collection] open_pouch failed', set.id, e);
       // Never report a network failure as "not enough fireflies" — nothing was
       // spent, and the balance on screen is still correct.
-      setReveal({ ok: false, reason: 'error', cost: POUCH_COST });
+      setReveal({ keys, result: { ok: false, reason: 'error', cost: POUCH_COST } });
     } finally {
       inFlight.current = false;
       setOpening(false);
     }
-  }, [api, set.id]);
+  }, [api, set.id, set.keys]);
+
+  // The prize joins the shelf only once the reveal is CLOSED. Folding it in as
+  // soon as open_pouch answered put the curio on the plinth — lit, named, its
+  // shelf count ticked up — behind a scrim that was still fading in, which told
+  // the reader what they had won before the pouch had even dropped.
+  const closeReveal = useCallback(() => {
+    const r = reveal?.result;
+    setReveal(null);
+    if (!r || !r.ok) return;
+    setOwned((prev) => {
+      const list = prev ?? [];
+      return list.some((c) => c.key === r.key)
+        ? list.map((c) => (c.key === r.key ? { ...c, count: r.count } : c))
+        : [...list, { key: r.key, count: r.count, firstFoundAt: new Date().toISOString() }];
+    });
+    // Select it, so the reveal closes onto the curio standing on the plinth.
+    setPicked((p) => ({ ...p, [setOf(r.key)]: r.key as CurioKey }));
+    // The button is at the bottom and the payoff is on the plinth at the top —
+    // glide up to it rather than dropping the reader back onto the shelf they
+    // were staring at.
+    pages.current[setOf(r.key)]?.scrollTo({ y: 0, animated: true });
+  }, [reveal]);
 
   return (
     <View style={styles.root}>
@@ -351,18 +371,7 @@ export default function CollectionScreen() {
         </Text>
       </Animated.View>
 
-      {reveal ? (
-        <PouchReveal
-          result={reveal}
-          onDone={() => {
-            setReveal(null);
-            // The button is at the bottom and the payoff is on the plinth at the
-            // top — glide up to it rather than dropping the reader back onto the
-            // shelf they were staring at.
-            if (reveal.ok) pages.current[set.id]?.scrollTo({ y: 0, animated: true });
-          }}
-        />
-      ) : null}
+      {reveal ? <PouchReveal keys={reveal.keys} result={reveal.result} onDone={closeReveal} /> : null}
     </View>
   );
 }
@@ -387,7 +396,7 @@ function SetPage({
   reduce: boolean;
   bob: SharedValue<number>;
   insets: { top: number; bottom: number };
-  scrollRef: (r: ScrollView | null) => void;
+  scrollRef: (r: ScrollViewInstance | null) => void;
 }) {
   const W = width;
   const shelfH = W / SHELF_AR;

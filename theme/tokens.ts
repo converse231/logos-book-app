@@ -286,6 +286,9 @@ export interface ThemeTokens {
   // Surfaces
   glass:       string;  // SOLID surface (session bar) — no translucency
   accentMuted: string;  // pale selection block
+  emberMuted:  string;  // pale streak block (stat tiles, challenge chips)
+  goldMuted:   string;  // pale XP / goal block
+  levelMuted:  string;  // pale lilac milestone block
   onAccent:    string;  // text / icons placed on accent-coloured fills
 
   mode: 'dark' | 'light';
@@ -319,6 +322,9 @@ export const LIGHT_TOKENS: ThemeTokens = {
   accentText: '#BC3A10',  // coral, darkened — 4.5:1+ on every light surface
   glass:       '#FCF8ED',
   accentMuted: '#FBE0D3',  // pale coral selection block
+  emberMuted:  'rgba(242,145,63,0.16)',
+  goldMuted:   'rgba(243,194,76,0.18)',
+  levelMuted:  'rgba(154,123,214,0.18)',
   onAccent:    '#241E19',  // INK text on the warm coral fills (Paper & Ink signature)
   mode: 'light',
 } as const;
@@ -345,6 +351,9 @@ export const DARK_TOKENS: ThemeTokens = {
   accentText: '#F6875D',  // the dark accent already passes as text (5.6:1)
   glass:       PALETTE.glass,
   accentMuted: 'rgba(246,135,93,0.20)',
+  emberMuted:  'rgba(255,154,69,0.20)',
+  goldMuted:   'rgba(243,194,76,0.20)',
+  levelMuted:  'rgba(183,155,230,0.20)',
   onAccent:    '#201A13',  // near-ink text on the coral fills (consistent with light)
   mode: 'dark',
 } as const;
