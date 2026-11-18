@@ -26,6 +26,7 @@ import { clearActiveSession } from '@/lib/activeSession';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { HeaderIconButton } from '@/components/shared/ScreenHeader';
+import { KeyboardLift } from '@/components/shared/KeyboardLift';
 
 // Session Review — the step between finishing and celebrating.
 //
@@ -220,7 +221,10 @@ export default function SessionReview() {
 
   return (
     <ScreenBackground>
-      <View style={[styles.root, { paddingTop: insets.top + 6 }]}>
+      {/* KeyboardLift, not a plain View: "End page" autofocuses, so the number pad
+          is up the moment this screen opens — and it used to cover SAVE SESSION,
+          leaving the reader to find a way to dismiss it before they could save. */}
+      <KeyboardLift style={[styles.root, { paddingTop: insets.top + 6 }]}>
         <View style={styles.header}>
           <HeaderIconButton onPress={() => router.back()} accessibilityLabel="Back to session" />
           <Text style={[styles.headerTitle, { color: t.textSec }]}>REVIEW SESSION</Text>
@@ -337,7 +341,7 @@ export default function SessionReview() {
             <Text style={[styles.discardText, { color: t.danger }]}>Discard</Text>
           </Pressable>
         </View>
-      </View>
+      </KeyboardLift>
     </ScreenBackground>
   );
 }
