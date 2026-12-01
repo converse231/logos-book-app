@@ -70,18 +70,6 @@ export default function AgeGate() {
             onPress={handleContinue}
             loading={submitting}
           />
-          <Pressable
-            onPress={() => router.push('/(auth)/sign-in' as Href)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Sign in to an existing account"
-            style={styles.signInLink}
-          >
-            <Text style={[styles.signInText, { color: t.textSec }]}>
-              Already have an account?{' '}
-              <Text style={{ color: t.accentText, fontFamily: FONTS.uiBold }}>Sign in</Text>
-            </Text>
-          </Pressable>
         </View>
       }
     >
@@ -124,8 +112,6 @@ const styles = StyleSheet.create({
   pickerArea: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 20 },
   ageHint: { fontFamily: FONTS.uiMedium, fontSize: 15 },
   footer: { gap: 14 },
-  signInLink: { alignItems: 'center', paddingVertical: 2 },
-  signInText: { fontFamily: FONTS.uiRegular, fontSize: 14 },
   blockedRoot: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 20 },
   blockedIcon: { width: 80, height: 80, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
   blockedTitle: { fontFamily: FONTS.displayBold, fontSize: 30, lineHeight: 36, textAlign: 'center' },

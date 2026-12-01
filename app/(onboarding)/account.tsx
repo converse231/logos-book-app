@@ -34,7 +34,7 @@ const friendly = (e: any, fallback: string): string => {
   return msg || fallback;
 };
 
-// Step 6 of 6 — the ONLY thing this screen does is get the reader an account,
+// Step 7 of 7 — the ONLY thing this screen does is get the reader an account,
 // then flush the buffered funnel through the single `complete_onboarding` RPC.
 //
 // Split out of the old profile step, which collected identity, credentials,
@@ -46,7 +46,7 @@ export default function Account() {
   const router = useRouter();
   const api = useApi();
   const theme = useAppStore((s) => s.theme);
-  const { birthYear, genres, goalBooks, username, avatar, reset } = useOnboardingStore();
+  const { birthYear, genres, goalBooks, username, avatar, firstBook, reset } = useOnboardingStore();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -124,8 +124,23 @@ export default function Account() {
       theme,
       avatarUrl,
     });
+    // The book picked on the now-reading step, onto the shelf as "reading" so
+    // the first Home has Continue reading + START READING instead of an empty
+    // state. AFTER complete_onboarding (the users row must exist), through the
+    // same two calls the book page makes. Best-effort like the avatar: a failed
+    // add must never block an account that has already been created — the
+    // reader just lands on the old empty Home and can add it from Library.
+    if (firstBook) {
+      try {
+        const ub = await api.addBook(firstBook, 'physical');
+        if (ub.status !== 'reading') await api.updateBookStatus(ub.id, 'reading');
+        track('book_added', { source: 'onboarding', shelf: 'reading' });
+      } catch (e) {
+        console.warn('[onboarding] first book add failed', e);
+      }
+    }
     reset(); // persisted store — don't leak these answers into the next account
-    track('onboarding_completed');
+    track('onboarding_completed', { firstBook: !!firstBook });
     router.replace('/(tabs)/home' as Href);
   };
 
@@ -232,7 +247,7 @@ export default function Account() {
   return (
     <KeyboardLift style={styles.flex}>
       <OnboardingScaffold
-        step={5}
+        step={6}
         totalSteps={TOTAL_STEPS}
         title={authEmail ? 'You’re all set' : 'Save your progress'}
         subtitle={
@@ -267,7 +282,27 @@ export default function Account() {
               t={t}
             />
             <SummaryRow icon="flag" tint="gold" label="Goal" value={`${goalBooks} books this year`} t={t} />
+            {firstBook ? (
+              <SummaryRow icon="book" tint="accent" label="Reading" value={firstBook.title} t={t} />
+            ) : null}
           </View>
+
+          {/* One-tap sign-up first: most readers pick Apple/Google over typing a
+              password, and Guideline 4.8 wants Sign in with Apple at least as
+              prominent as the alternatives (Apple above Google). Email follows. */}
+          {!authEmail ? (
+            <View style={styles.social}>
+              {appleAvailable ? (
+                <AppleButton onPress={handleApple} loading={appling} disabled={submitting || googling} />
+              ) : null}
+              <GoogleButton onPress={handleGoogle} loading={googling} disabled={submitting || appling} />
+              <View style={styles.divider}>
+                <View style={[styles.dividerLine, { backgroundColor: t.textTer }]} />
+                <Text style={[styles.dividerText, { color: t.textTer }]}>OR USE EMAIL</Text>
+                <View style={[styles.dividerLine, { backgroundColor: t.textTer }]} />
+              </View>
+            </View>
+          ) : null}
 
           {authEmail ? (
             /* Already authenticated — there's no password to set, so confirm
@@ -365,20 +400,10 @@ export default function Account() {
             </View>
           ) : null}
 
-          {/* Hidden once authenticated: you can't sign up with Google twice,
-              and being asked to is what made this step feel broken. */}
+          {/* Hidden once authenticated (no second sign-up). The social buttons
+              moved ABOVE the email form; only the sign-in link stays down here. */}
           {!authEmail ? (
             <>
-              <View style={styles.divider}>
-                <View style={[styles.dividerLine, { backgroundColor: t.textTer }]} />
-                <Text style={[styles.dividerText, { color: t.textTer }]}>OR</Text>
-                <View style={[styles.dividerLine, { backgroundColor: t.textTer }]} />
-              </View>
-              {/* Apple first: Guideline 4.8 wants it at least as prominent as Google. */}
-              {appleAvailable ? (
-                <AppleButton onPress={handleApple} loading={appling} disabled={submitting || googling} />
-              ) : null}
-              <GoogleButton onPress={handleGoogle} loading={googling} disabled={submitting || appling} />
               <Pressable
                 onPress={() => router.push('/(auth)/sign-in' as Href)}
                 hitSlop={8}
@@ -460,6 +485,7 @@ const styles = StyleSheet.create({
   divider: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   dividerLine: { flex: 1, height: 1, opacity: 0.4 },
   dividerText: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 1.4 },
+  social: { gap: 12 },
   signInLink: { alignItems: 'center', paddingVertical: 2 },
   signInText: { fontFamily: FONTS.uiRegular, fontSize: 14 },
   privacyLink: { alignItems: 'center', paddingVertical: 2 },

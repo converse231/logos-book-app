@@ -8,6 +8,7 @@ import Animated, {
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, RADIUS } from '@/theme/tokens';
+import { DURATION, EASE, glide } from '@/theme/motion';
 
 interface GenreChipProps {
   label: string;
@@ -15,9 +16,11 @@ interface GenreChipProps {
   onToggle: () => void;
 }
 
-// Toggle chip. Selected = accent fill; press gives a quick scale dip + selection
-// haptic. State conveyed by fill + border + weight (not colour alone) and an
-// accessibilityState.selected flag.
+// Toggle chip. Selected = accent fill + border (a strong light/dark change, not
+// just a hue) and an accessibilityState.selected flag. One font weight for both
+// states: switching to bold widened the chip and reflowed the whole wrap grid
+// on every tap. The press dips on press-IN (feedback lands with the finger,
+// not after it lifts) and settles back on release.
 export function GenreChip({ label, selected, onToggle }: GenreChipProps) {
   const t = useTheme();
   const reduceMotion = useReducedMotion();
@@ -26,11 +29,6 @@ export function GenreChip({ label, selected, onToggle }: GenreChipProps) {
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
   const handlePress = () => {
-    if (!reduceMotion) {
-      scale.value = withTiming(0.94, { duration: 80 }, () => {
-        scale.value = withTiming(1, { duration: 120 });
-      });
-    }
     Haptics.selectionAsync();
     onToggle();
   };
@@ -39,6 +37,12 @@ export function GenreChip({ label, selected, onToggle }: GenreChipProps) {
     <Animated.View style={animatedStyle}>
       <Pressable
         onPress={handlePress}
+        onPressIn={() => {
+          if (!reduceMotion) scale.value = withTiming(0.97, { duration: DURATION.press, easing: EASE.press });
+        }}
+        onPressOut={() => {
+          if (!reduceMotion) scale.value = glide(1, DURATION.release - 100);
+        }}
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={label}
@@ -53,7 +57,7 @@ export function GenreChip({ label, selected, onToggle }: GenreChipProps) {
         <Text
           style={[
             styles.label,
-            { color: selected ? t.onAccent : t.text, fontFamily: selected ? FONTS.uiBold : FONTS.uiMedium },
+            { color: selected ? t.onAccent : t.text, fontFamily: FONTS.uiSemiBold },
           ]}
         >
           {label.toUpperCase()}

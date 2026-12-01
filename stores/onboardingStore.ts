@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { BookSearchResult } from '@/services/types';
 
 // Holds onboarding selections across the multi-screen flow. Nothing is written
 // to the server until the final step, which flushes the whole lot through the
@@ -22,6 +23,13 @@ export interface OnboardingState {
    *  flag — otherwise resume can't tell an accepted goal from an unseen one. */
   goalSet: boolean;
   username: string;
+  /** The book they're reading now, picked from search before any account exists.
+   *  Added to the shelf as "reading" right after complete_onboarding, so the
+   *  first Home has a Continue-reading card instead of an empty state. */
+  firstBook: BookSearchResult | null;
+  /** The book step was answered (picked OR skipped). Separate from firstBook so
+   *  resume can tell "skipped" from "never reached", like goalSet. */
+  bookStepDone: boolean;
   /** Picked photo, NOT persisted — see partialize. */
   avatar: { uri: string; base64: string } | null;
 
@@ -29,6 +37,7 @@ export interface OnboardingState {
   toggleGenre: (genre: string) => void;
   setGoalBooks: (n: number) => void;
   setUsername: (name: string) => void;
+  setFirstBook: (book: BookSearchResult | null) => void;
   setAvatar: (avatar: { uri: string; base64: string } | null) => void;
   reset: () => void;
 }
@@ -40,6 +49,8 @@ const INITIAL = {
   goalBooks: 24,
   goalSet: false,
   username: '',
+  firstBook: null as BookSearchResult | null,
+  bookStepDone: false,
   avatar: null as { uri: string; base64: string } | null,
 };
 
@@ -51,6 +62,8 @@ export const ONBOARDING_STEPS = [
   '/(onboarding)/age-gate',
   '/(onboarding)/genres',
   '/(onboarding)/goal',
+  // Not `book` (/book is the root book page) — groups vanish from URLs.
+  '/(onboarding)/now-reading',
   // Not `profile`: groups vanish from URLs, so that collided with (tabs)/profile at
   // /profile and a deep link or web refresh could land on the wrong screen.
   '/(onboarding)/reader',
@@ -68,13 +81,14 @@ export const TOTAL_STEPS = ONBOARDING_STEPS.length;
  * funnel is completely untouched.
  */
 export function firstIncompleteStep(
-  s: Pick<OnboardingState, 'birthYear' | 'genres' | 'goalSet' | 'username'>
+  s: Pick<OnboardingState, 'birthYear' | 'genres' | 'goalSet' | 'bookStepDone' | 'username'>
 ): number {
   if (s.birthYear == null) return s.genres.length === 0 && !s.username ? 0 : 1;
   if (s.genres.length < MIN_GENRES) return 2;
   if (!s.goalSet) return 3;
-  if (!s.username.trim()) return 4;
-  return 5; // everything answered — only the account remains
+  if (!s.bookStepDone) return 4;
+  if (!s.username.trim()) return 5;
+  return 6; // everything answered — only the account remains
 }
 
 export const useOnboardingStore = create<OnboardingState>()(
@@ -91,6 +105,7 @@ export const useOnboardingStore = create<OnboardingState>()(
         })),
       setGoalBooks: (n) => set({ goalBooks: n, goalSet: true }),
       setUsername: (name) => set({ username: name }),
+      setFirstBook: (book) => set({ firstBook: book, bookStepDone: true }),
       setAvatar: (avatar) => set({ avatar }),
       reset: () => set(INITIAL),
     }),
@@ -108,6 +123,10 @@ export const useOnboardingStore = create<OnboardingState>()(
         goalBooks: s.goalBooks,
         goalSet: s.goalSet,
         username: s.username,
+        // A search result is a few hundred bytes of JSON: fine to persist, and it
+        // must survive the Google/Apple browser hop like the other answers.
+        firstBook: s.firstBook,
+        bookStepDone: s.bookStepDone,
       }),
     }
   )

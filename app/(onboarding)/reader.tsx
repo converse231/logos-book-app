@@ -27,7 +27,7 @@ import { KeyboardLift } from '@/components/shared/KeyboardLift';
 const NAME_BAD = /[<>{}[\]\\/|@#$%^*=+~`"]/;
 const isValidName = (s: string) => s.length >= 2 && s.length <= 24 && !NAME_BAD.test(s) && !/^\d+$/.test(s);
 
-// Step 5 of 6 — IDENTITY ONLY: who's reading, and (optionally) their face.
+// Step 6 of 7 — IDENTITY ONLY: who's reading, and (optionally) their face.
 //
 // This screen used to also collect email, password, Google sign-in AND the theme
 // while creating the account — six decisions on the one screen with the highest
@@ -45,11 +45,9 @@ export default function Profile() {
 
   const pickAvatar = async () => {
     Haptics.selectionAsync();
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setError('Photo access is needed to choose a picture. You can add one later in Settings.');
-      return;
-    }
+    // No permission request: the system picker runs out of process and needs
+    // none (expo-image-picker: required on iOS 10 only). Asking first was an
+    // extra prompt, and a "Don't allow" left no way to pick a photo at all.
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
@@ -65,7 +63,7 @@ export default function Profile() {
 
   const trimmed = username.trim();
   const nameValid = isValidName(trimmed);
-  const showError = touched && trimmed.length > 0 && !nameValid;
+  const showError = touched && !nameValid;
 
   const handleContinue = () => {
     setTouched(true);
@@ -76,12 +74,14 @@ export default function Profile() {
   return (
     <KeyboardLift style={styles.flex}>
       <OnboardingScaffold
-        step={4}
+        step={5}
         totalSteps={TOTAL_STEPS}
         title="Who's reading?"
         subtitle="Your name is how Quire greets you. A photo is optional — both can change later in Settings."
         scroll
-        footer={<PrimaryButton label="Continue" onPress={handleContinue} disabled={!nameValid} />}
+        // Never disabled: a greyed-out button can't say WHY. Tapping it with no
+        // valid name marks the field touched, which shows the reason below it.
+        footer={<PrimaryButton label="Continue" onPress={handleContinue} />}
       >
         <View style={styles.body}>
           {/* Profile photo (optional) */}
@@ -134,11 +134,13 @@ export default function Profile() {
             />
             {showError ? (
               <Text style={[styles.helper, { color: t.danger }]} accessibilityLiveRegion="polite">
-                Use 2–24 characters, without symbols like @ # / or &lt; &gt;
+                {trimmed.length === 0
+                  ? 'Add your name to continue.'
+                  : 'Use 2–24 characters, without symbols like @ # / or < >'}
               </Text>
             ) : (
               <Text style={[styles.helper, { color: t.textTer }]}>
-                This is how Quire will greet you.
+                You can change this later.
               </Text>
             )}
           </View>

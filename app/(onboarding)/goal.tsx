@@ -25,7 +25,7 @@ export default function Goal() {
   // an accepted default from a screen the reader never reached.
   const handleContinue = () => {
     setGoalBooks(goalBooks);
-    router.push('/(onboarding)/reader' as Href);
+    router.push('/(onboarding)/now-reading' as Href);
   };
 
   return (
@@ -50,9 +50,10 @@ export default function Goal() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={`${p} books per year`}
-                style={[
+                style={({ pressed }) => [
                   styles.preset,
-                  { borderColor: active ? t.accent : t.border, backgroundColor: active ? 'rgba(255,61,31,0.12)' : 'transparent' },
+                  { borderColor: active ? t.accent : t.border, backgroundColor: active ? t.accentMuted : 'transparent' },
+                  pressed && { opacity: 0.7 },
                 ]}
               >
                 <Text style={[styles.presetText, { color: active ? t.accentText : t.textSec }]}>
@@ -77,13 +78,14 @@ export default function Goal() {
 function presetLabel(p: number): string {
   if (p === 12) return '1 / month';
   if (p === 52) return '1 / week';
+  if (p === 24) return '2 / month'; // same unit family as its neighbours
   return `${p} / year`;
 }
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: 24, paddingTop: 16, gap: 24 },
   presets: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
-  preset: { paddingHorizontal: 16, height: 40, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  preset: { paddingHorizontal: 16, minHeight: 44, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   presetText: { fontFamily: FONTS.uiSemiBold, fontSize: 14 },
   estimate: { fontFamily: FONTS.uiRegular, fontSize: 13, textAlign: 'center', marginTop: -12 },
 });

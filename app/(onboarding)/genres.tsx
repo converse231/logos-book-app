@@ -8,8 +8,10 @@ import { OnboardingScaffold } from '@/components/onboarding/OnboardingScaffold';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { GenreChip } from '@/components/onboarding/GenreChip';
 
+// Specific genres only: "Fiction"/"Non-Fiction" sat beside their own subgenres
+// (Fantasy, Biography…), which made a pick vaguer, not clearer.
 const GENRES = [
-  'Fiction', 'Non-Fiction', 'Fantasy', 'Sci-Fi', 'Romance', 'Thriller',
+  'Fantasy', 'Sci-Fi', 'Romance', 'Thriller',
   'Mystery', 'Literary Fiction', 'Historical', 'Horror', 'Spirituality',
   'Psychology', 'Self-Help', 'Biography', 'Philosophy', 'Poetry',
   'Business', 'Science', 'Young Adult', 'Classics',
@@ -25,7 +27,9 @@ export default function Genres() {
   const router = useRouter();
   const { genres, toggleGenre } = useOnboardingStore();
 
-  const subtitle = useMemo(() => mirrorBack(genres), [genres]);
+  // The reflection lives in the counter line, not the subtitle: a subtitle that
+  // changed length on every tap moved the whole chip grid under the finger.
+  const reflection = useMemo(() => mirrorBack(genres), [genres]);
   const canContinue = genres.length >= MIN_GENRES;
 
   return (
@@ -33,12 +37,12 @@ export default function Genres() {
       step={2}
       totalSteps={TOTAL_STEPS}
       title="What do you love to read?"
-      subtitle={subtitle}
+      subtitle="Pick at least two. We'll tune your library and recommendations."
       scroll
       footer={
         <>
-          <Text style={[styles.counter, { color: canContinue ? t.accentText : t.textSec }]}>
-            {genres.length} selected{!canContinue ? ` · pick ${MIN_GENRES - genres.length} more` : ''}
+          <Text style={[styles.counter, { color: canContinue ? t.accentText : t.textSec }]} numberOfLines={1}>
+            {reflection}
           </Text>
           <PrimaryButton
             label="Continue"
@@ -63,14 +67,14 @@ export default function Genres() {
 }
 
 function mirrorBack(genres: string[]): string {
-  if (genres.length === 0) return 'Pick a few favorites — we’ll tune your library and recommendations.';
-  if (genres.length === 1) return `${genres[0]} — nice. Add one more to keep going.`;
-  if (genres.length === 2) return `You’re into ${genres[0]} & ${genres[1]}. We’ll find your pace.`;
-  const rest = genres.length - 2;
-  return `${genres[0]}, ${genres[1]} & ${rest} more — a reader with range.`;
+  if (genres.length === 0) return 'Pick 2 to continue';
+  if (genres.length === 1) return `${genres[0]} · pick 1 more`;
+  if (genres.length === 2) return `${genres[0]} & ${genres[1]}`;
+  return `${genres[0]}, ${genres[1]} & ${genres.length - 2} more`;
 }
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 24, paddingTop: 8 },
   counter: { fontFamily: FONTS.uiMedium, fontSize: 13, textAlign: 'center' },
+  // (one line, truncated, so the footer never changes height either)
 });

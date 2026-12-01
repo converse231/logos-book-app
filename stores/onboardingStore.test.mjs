@@ -14,12 +14,13 @@ function firstIncompleteStep(s) {
   if (s.birthYear == null) return s.genres.length === 0 && !s.username ? 0 : 1;
   if (s.genres.length < MIN_GENRES) return 2;
   if (!s.goalSet) return 3;
-  if (!s.username.trim()) return 4;
-  return 5;
+  if (!s.bookStepDone) return 4;
+  if (!s.username.trim()) return 5;
+  return 6;
 }
 
-const blank = { birthYear: null, genres: [], goalSet: false, username: '' };
-const full = { birthYear: 1990, genres: ['Fantasy', 'Sci-Fi'], goalSet: true, username: 'Alex' };
+const blank = { birthYear: null, genres: [], goalSet: false, bookStepDone: false, username: '' };
+const full = { birthYear: 1990, genres: ['Fantasy', 'Sci-Fi'], goalSet: true, bookStepDone: true, username: 'Alex' };
 
 // Untouched funnel → the welcome screen, not the age gate.
 assert.equal(firstIncompleteStep(blank), 0);
@@ -32,16 +33,17 @@ assert.equal(firstIncompleteStep({ ...blank, genres: ['Fantasy'] }), 1);
 assert.equal(firstIncompleteStep({ ...full, genres: [] }), 2);
 assert.equal(firstIncompleteStep({ ...full, genres: ['Fantasy'] }), 2, 'one genre is below the minimum');
 assert.equal(firstIncompleteStep({ ...full, goalSet: false }), 3);
-assert.equal(firstIncompleteStep({ ...full, username: '' }), 4);
-assert.equal(firstIncompleteStep({ ...full, username: '   ' }), 4, 'whitespace is not a name');
+assert.equal(firstIncompleteStep({ ...full, bookStepDone: false }), 4, 'the book step, picked or skipped, must be answered');
+assert.equal(firstIncompleteStep({ ...full, username: '' }), 5);
+assert.equal(firstIncompleteStep({ ...full, username: '   ' }), 5, 'whitespace is not a name');
 
 // Everything answered → the account step, the only thing left.
-assert.equal(firstIncompleteStep(full), 5);
+assert.equal(firstIncompleteStep(full), 6);
 
 // Earlier gaps win over later ones: never skip a screen to reach the account.
 assert.equal(firstIncompleteStep({ ...blank, goalSet: true }), 0);
 assert.equal(
-  firstIncompleteStep({ birthYear: 1990, genres: [], goalSet: true, username: 'Alex' }),
+  firstIncompleteStep({ birthYear: 1990, genres: [], goalSet: true, bookStepDone: true, username: 'Alex' }),
   2,
   'a missing genre pick must not be skipped just because later answers exist'
 );

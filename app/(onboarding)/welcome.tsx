@@ -30,7 +30,8 @@ export default function Welcome() {
       footer={
         <View style={styles.footerStack}>
           <PrimaryButton
-            label="This could be me"
+            // Says what the tap does. "This could be me" read oddly as a button.
+            label="Get started"
             onPress={() => router.push('/(onboarding)/age-gate' as Href)}
           />
           {/* Entry screen now, so a returning reader needs the way out here. */}

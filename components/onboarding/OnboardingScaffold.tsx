@@ -166,7 +166,10 @@ const styles = StyleSheet.create({
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   scrollContent: { paddingBottom: 24 },
   heading: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8, gap: 10 },
-  titleUi: { fontFamily: FONTS.uiBold, fontSize: 28, lineHeight: 32, letterSpacing: -0.3, textTransform: 'uppercase' },
+  // Fraunces like every other screen title in the app (it was uppercase
+  // Schibsted, so only Welcome looked like Quire). Smaller than the Welcome
+  // hero (38) so steps with a form or grid keep their room.
+  titleUi: { fontFamily: FONTS.serifBold, fontSize: 32, lineHeight: 36, letterSpacing: 0 },
   // 44/46 pushed the welcome hero to three tall lines and squeezed everything
   // below it off a small phone; 38/42 still reads as the display moment.
   titleDisplay: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 42, letterSpacing: 0 },
