@@ -25,12 +25,9 @@ interface PressBlockProps {
   /** Corner radius of the shadow block — match the front block's radius so the
    *  offset shadow's corners line up. Defaults to the universal soft radius. */
   radius?: number;
-  /** 'primary' springs back past rest when released — one extra beat of life for
-   *  the screen's main action. Everything else presses in and stops.
-   *
-   *  This is a hierarchy signal, not decoration: if every button overshoots, the
-   *  overshoot stops meaning anything, and a Discard or Cancel that bounces
-   *  playfully is saying the wrong thing. */
+  /** 'primary' returns from the press on a longer, unhurried ease-out tail — one
+   *  extra beat for the screen's main action. Everything else returns briskly.
+   *  Neither overshoots (theme/motion.ts: no ringing past rest). */
   emphasis?: 'primary' | 'secondary';
   haptic?: 'medium' | 'light' | 'none';
   accessibilityLabel?: string;
@@ -46,9 +43,9 @@ interface PressBlockProps {
 // outer wrapper keeps the whole block inside its own box, so no scroller can cut
 // it, here or anywhere else it's used.
 //
-// Motion carries hierarchy: `emphasis="primary"` springs back past rest on
-// release, everything else presses in and stops. Both travel into the shadow, so
-// they read as one family — the primary just gets one extra beat.
+// Motion carries hierarchy: `emphasis="primary"` returns on a longer ease-out
+// tail, everything else returns briskly; neither overshoots. Both travel into
+// the shadow, so they read as one family — the primary just gets one extra beat.
 //
 // The canonical neubrutalist button interaction (same mechanic as PrimaryButton):
 // a solid ink shadow block sits behind the content; on press the content
@@ -73,16 +70,24 @@ export function PressBlock({
   const reduce = useReducedMotion();
   const pressed = useSharedValue(0);
 
-  const moveStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pressed.value * offset }, { translateY: pressed.value * offset }],
-  }));
-  const shadowStyle = useAnimatedStyle(() => ({ opacity: 1 - pressed.value }));
+  // Reduced motion keeps the press, minus the movement: the face stays put and
+  // the shadow only dims. Returning early left those readers with no visual
+  // sign a tap registered at all.
+  const moveStyle = useAnimatedStyle(() => {
+    const d = reduce ? 0 : pressed.value * offset;
+    return { transform: [{ translateX: d }, { translateY: d }] };
+  });
+  const shadowStyle = useAnimatedStyle(() => ({ opacity: 1 - pressed.value * (reduce ? 0.65 : 1) }));
 
   const onPressIn = () => {
-    if (!reduce && !disabled) pressed.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
+    if (!disabled) pressed.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
   };
   const onPressOut = () => {
-    if (reduce || disabled) return;
+    if (disabled) return;
+    if (reduce) {
+      pressed.value = withTiming(0, { duration: DURATION.quick });
+      return;
+    }
     // The hierarchy signal is the RETURN CURVE, not an overshoot: the primary
     // action rises back on a long, unhurried tail; everything else returns
     // briskly. Neither rings past rest. Press-in stays immediate either way.

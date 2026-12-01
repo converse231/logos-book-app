@@ -20,6 +20,7 @@ import { glide, DURATION, EASE, HERO_FROM } from '@/theme/motion';
 import { flameForDay, flameLayout } from '@/lib/streakCelebration';
 import { Confetti } from '@/components/shared/Confetti';
 import { PressBlock } from '@/components/shared/PressBlock';
+import { useArmed } from '@/lib/useArmed';
 import { StreakRays } from '@/components/gamification/StreakRays';
 import { FlameArt } from '@/components/gamification/FlameArt';
 import { Reveal } from '@/components/shared/Reveal';
@@ -40,6 +41,8 @@ export default function StreakUnlocked() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
+  // Controls fade in late; they take taps only once they can be seen.
+  const armed = useArmed(1470, reduce);
   const { width } = useWindowDimensions();
 
   const day = Math.max(1, parseInt(params.day ?? '1', 10) || 1);
@@ -51,19 +54,17 @@ export default function StreakUnlocked() {
   const art = flameLayout(tier, flameSize);
 
   // ── entrance ──────────────────────────────────────────────────────────────
-  // A coin flip, not a pop: the flame turns THREE times around its vertical axis
-  // over a decelerating 1.5s while it grows, then settles with one soft overshoot.
-  // (Two turns in 0.76s read as a flicker — you couldn't see it was a coin.)
-  // Perspective is what keeps it a solid object turning rather than a squashed texture.
+  // The flame grows in from HERO_FROM and fades up. It used to also spin a full
+  // turn around its vertical axis, which put it edge-on (invisible) twice during
+  // the entrance and competed with the rays, confetti and the flame's own
+  // flicker (FlameArt). The flicker is the motion now; the entrance just lands.
   const scale = useSharedValue(reduce ? 1 : HERO_FROM);
-  const spin = useSharedValue(reduce ? 1 : 0);
   const bob = useSharedValue(0);
 
   useEffect(() => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     if (reduce) return;
     scale.value = withDelay(90, glide(1, DURATION.hero));
-    spin.value = withDelay(90, withTiming(1, { duration: 1400, easing: EASE.out }));
     // ...then it never fully rests: a slow breath keeps the flame alive under the
     // rotating rays instead of sitting there like a screenshot.
     bob.value = withDelay(
@@ -73,15 +74,11 @@ export default function StreakUnlocked() {
         withTiming(0, { duration: 1500, easing: Easing.inOut(Easing.quad) })
       )
     );
-  }, [reduce, scale, spin, bob]);
+  }, [reduce, scale, bob]);
 
   const flameStyle = useAnimatedStyle(() => ({
     opacity: reduce ? 1 : Math.max(0, Math.min(1, (scale.value - HERO_FROM) / (1 - HERO_FROM))),
-    transform: [
-      { perspective: 900 },
-      { rotateY: `${spin.value * 360}deg` },
-      { scale: scale.value * (1 + bob.value * 0.035) },
-    ],
+    transform: [{ scale: scale.value * (1 + bob.value * 0.035) }],
   }));
 
   const close = () => router.back();
@@ -143,7 +140,7 @@ export default function StreakUnlocked() {
 
         <Animated.View
           entering={reduce ? undefined : FadeIn.delay(1220).duration(440).easing(EASE.out)}
-          style={styles.actions}
+          style={styles.actions} {...armed}
         >
           <PressBlock
             emphasis="primary"

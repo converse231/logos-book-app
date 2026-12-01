@@ -18,6 +18,7 @@ import { FONTS, INK, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD, LIGHT_TOKENS } fro
 import { CENTER_COLUMN } from '@/theme/layout';
 import { BROKEN_FLAME, flameLayout } from '@/lib/streakCelebration';
 import { PressBlock } from '@/components/shared/PressBlock';
+import { useArmed } from '@/lib/useArmed';
 import { Reveal } from '@/components/shared/Reveal';
 import { useApi } from '@/services/ApiContext';
 import { EASE } from '@/theme/motion';
@@ -37,6 +38,9 @@ export default function StreakBroken() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
+  // Controls fade in late; they take taps only once they can be seen.
+  // Bad news with a decision and a 48h clock: quick, not staged like a celebration.
+  const armed = useArmed(500, reduce);
   const { width } = useWindowDimensions();
   const api = useApi();
 
@@ -102,16 +106,16 @@ export default function StreakBroken() {
 
       <View style={[styles.body, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 20 }]} pointerEvents="box-none">
         <View style={styles.copy} pointerEvents="none">
-          <Reveal delay={d(520)}>
+          <Reveal delay={d(0)}>
             <Text style={styles.kicker}>STREAK ENDED</Text>
           </Reveal>
-          <Reveal delay={d(600)}>
+          <Reveal delay={d(60)}>
             <Text style={styles.count} allowFontScaling={false}>{days}</Text>
           </Reveal>
-          <Reveal delay={d(660)}>
+          <Reveal delay={d(110)}>
             <Text style={styles.unit}>{days === 1 ? 'DAY LOST' : 'DAYS LOST'}</Text>
           </Reveal>
-          <Reveal delay={d(740)}>
+          <Reveal delay={d(170)}>
             <Text style={styles.blurb}>
               {canRestore
                 ? 'You missed a day. Use a restore to pick it back up exactly where you left off.'
@@ -134,7 +138,7 @@ export default function StreakBroken() {
           </Animated.View>
         </View>
 
-        <Animated.View entering={reduce ? undefined : FadeIn.delay(900).duration(440).easing(EASE.out)} style={styles.actions}>
+        <Animated.View entering={reduce ? undefined : FadeIn.delay(300).duration(300).easing(EASE.out)} style={styles.actions} {...armed}>
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           {canRestore ? (

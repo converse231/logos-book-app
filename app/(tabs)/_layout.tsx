@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 import { Tabs } from 'expo-router';
+import { BottomTabBar } from 'expo-router/js-tabs';
+import { BAR_SCALE, fabDock } from '@/components/navigation/fabDock';
 import { StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
@@ -10,8 +12,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/ThemeContext';
-import { ANIMATION, FONTS, RADIUS } from '@/theme/tokens';
-import { CONTENT_MAX_WIDTH, TAB_BAR_HEIGHT } from '@/theme/layout';
+import { BORDER_WIDTH_THICK, FONTS, RADIUS, hardShadow } from '@/theme/tokens';
+import { glide } from '@/theme/motion';
+import { CONTENT_MAX_WIDTH, TAB_BAR_HEIGHT, TAB_BAR_SIDE, tabBarBottom } from '@/theme/layout';
 import { AppIcon } from '@/components/shared/AppIcon';
 import { SessionFab } from '@/components/navigation/SessionFab';
 import { TourProvider, useTourTarget } from '@/components/tour/TourProvider';
@@ -47,7 +50,9 @@ function TabIcon({
       ? focused
         ? 1
         : 0
-      : withTiming(focused ? 1 : 0, { duration: ANIMATION.durationQuick });
+      : focused
+        ? glide(1, 160)
+        : withTiming(0, { duration: 100 }); // the old pill leaves faster than the new one arrives
   }, [focused, reduce, p]);
 
   const pillStyle = useAnimatedStyle(() => ({
@@ -69,7 +74,7 @@ function TabIcon({
 // is a non-interactive spacer that reserves space for the raised gradient FAB
 // (the core "record a session" action) so it never overlaps a real tab. Stats
 // and Profile are kept routable (button hidden, see OFF_BAR) and surfaced from the More hub.
-// Height accounts for the home indicator via the safe-area inset.
+// The bar floats (theme/layout.ts: tabBarBottom), so its height is fixed.
 const OFF_BAR = { tabBarButton: () => null, tabBarItemStyle: { display: 'none' as const } };
 
 export default function TabsLayout() {
@@ -82,22 +87,47 @@ export default function TabsLayout() {
   // as the content above them — otherwise five items spread across 1024dp leave
   // the icons stranded miles from the centre FAB. Symmetric padding, so the
   // centre spacer (and therefore the FAB) stays exactly centred.
-  const barGutter = Math.max(0, (width - CONTENT_MAX_WIDTH) / 2);
+  const side = TAB_BAR_SIDE + Math.max(0, (width - CONTENT_MAX_WIDTH) / 2);
+  const barStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - fabDock.value * (1 - BAR_SCALE) }],
+  }));
 
   return (
     <TourProvider>
     <View style={styles.root}>
       <Tabs
+        // The bar handles the home indicator itself (it floats above it), so the
+        // navigator must not pad it again.
+        safeAreaInsets={{ bottom: 0 }}
+        // Back from an off-bar tab (Stats, Profile) returns to where the reader came
+        // from (More, Home, Profile), not always to Home (the default "firstRoute").
+        backBehavior="history"
+        // Floating card: an absolute wrapper, so screens run underneath it (they
+        // pad with useTabBarSpace). It shrinks from its bottom edge while the FAB
+        // is docked (scrolling down) and grows back with it, like Instagram's.
+        tabBar={(props) => (
+          <Animated.View
+            style={[styles.barWrap, { start: side, end: side, bottom: tabBarBottom(insets.bottom) }, barStyle]}
+          >
+            <BottomTabBar {...props} />
+          </Animated.View>
+        )}
         screenOptions={{
           headerShown: false,
+          // Bordered and hard-shadowed like every other block.
           tabBarStyle: {
-            backgroundColor: t.bgSec,
-            borderTopColor: t.border,
-            borderTopWidth: 2,
-            height: TAB_BAR_HEIGHT + insets.bottom,
-            paddingBottom: insets.bottom + 6,
+            height: TAB_BAR_HEIGHT,
             paddingTop: 8,
-            paddingHorizontal: barGutter,
+            paddingBottom: 6,
+            paddingHorizontal: 4,
+            backgroundColor: t.bgSec,
+            borderWidth: BORDER_WIDTH_THICK,
+            borderTopWidth: BORDER_WIDTH_THICK,
+            borderColor: t.border,
+            borderTopColor: t.border,
+            borderRadius: RADIUS.xl,
+            elevation: 0,
+            ...hardShadow(t.shadow),
           },
           tabBarActiveTintColor: t.accentText,
           tabBarInactiveTintColor: t.textSec,
@@ -169,4 +199,5 @@ const styles = StyleSheet.create({
   iconWrap: { width: 52, height: 30, alignItems: 'center', justifyContent: 'center' },
   iconPill: { position: 'absolute', width: 52, height: 30, borderRadius: RADIUS.md },
   spacer: { flex: 1 },
+  barWrap: { position: 'absolute', transformOrigin: 'bottom' },
 });

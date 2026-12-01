@@ -1,7 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import { EASE } from '@/theme/motion';
+import { setActiveBookHint } from '@/components/navigation/SessionFab';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { Ionicons } from '@expo/vector-icons';
 import { AppIcon, type IconTint } from '@/components/shared/AppIcon';
 import { Image } from 'expo-image';
@@ -34,7 +39,6 @@ import { takeLevelCelebration } from '@/lib/levelCelebration';
 import { setPendingBadges, takeBadgeCelebrations } from '@/lib/badgeCelebration';
 import { shouldOfferTour } from '@/lib/tour';
 import { useTour } from '@/components/tour/TourProvider';
-import { Reveal } from '@/components/shared/Reveal';
 
 /** How long the shelf + lifetime stats stay good for across a tab return. */
 const SHELF_FRESH_MS = 30_000;
@@ -44,6 +48,9 @@ export default function Home() {
   const router = useRouter();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const reduce = useReducedMotion();
+  const fabScroll = useFabScroll();
   const { offer: offerTour } = useTour();
 
   const [data, setData] = useState<HomeData | null>(null);
@@ -86,6 +93,7 @@ export default function Home() {
         .then(([h, s, st]) => {
           if (!alive) return;
           setData(h);
+          setActiveBookHint(h.activeBook?.id ?? null);
           if (s) setShelf(s);
           if (st) setStats(st);
           if (s && st) shelfLoadedAt.current = Date.now();
@@ -257,15 +265,18 @@ export default function Home() {
 
   return (
     <ScreenBackground>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 28 }]}
+      {/* One 200ms fade, not a nine-block stagger: Home is the most-opened screen,
+          and START READING shouldn't wait for decoration. */}
+      <Animated.View style={styles.fill} entering={reduce ? undefined : FadeIn.duration(200).easing(EASE.out)}>
+      <ScrollView {...fabScroll}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} {...HIDDEN_SPINNER} />
         }
       >
         {/* Header */}
-        <Reveal index={0}>
+        <View>
           <View style={styles.header}>
             <Pressable
               onPress={() => router.push('/(tabs)/profile' as Href)}
@@ -307,10 +318,10 @@ export default function Home() {
               <Ionicons name="settings-outline" size={20} color={t.text} />
             </Pressable>
           </View>
-        </Reveal>
+        </View>
 
         {/* 1 — Illustrated streak hero (Duolingo-style, keyed to live streak state) */}
-        <Reveal index={1}>
+        <View>
           <StreakHero
             currentStreak={data.streak.currentStreak}
             isAtRisk={data.streak.isAtRisk}
@@ -319,10 +330,10 @@ export default function Home() {
             readToday={readToday}
             onPress={() => router.push('/(tabs)/stats' as Href)}
           />
-        </Reveal>
+        </View>
 
         {/* 2 — Continue reading: the screen's primary action, kept above the fold */}
-        <Reveal index={2}>
+        <View>
           {data.activeBook ? (
             <Card padded>
               <Text style={[styles.kicker, { color: t.textSec }]}>CONTINUE READING</Text>
@@ -347,7 +358,7 @@ export default function Home() {
                     {data.activeBook.book.authors.join(', ')}
                   </Text>
                   <View style={styles.bookProgress}>
-                    <ProgressBar
+                    <ProgressBar animateOnMount={false}
                       value={data.activeBook.currentPage}
                       max={data.activeBook.book.pageCount ?? 1}
                       height={6}
@@ -358,6 +369,8 @@ export default function Home() {
                     </Text>
                   </View>
                 </View>
+                {/* The row opens the book; START READING below opens the timer. */}
+                <Ionicons name="chevron-forward" size={18} color={t.textTer} style={styles.bookChev} />
               </Pressable>
               <StartButton onPress={() => router.push(`/session/${data.activeBook!.id}` as Href)} />
             </Card>
@@ -379,55 +392,56 @@ export default function Home() {
               </PressBlock>
             </Card>
           )}
-        </Reveal>
+        </View>
 
         {/* 3 — Daily check-in: the week strip + "I read today" streak saver */}
-        <Reveal index={3}>
+        <View>
           <ReadTodayCard
             readDates={readDates}
             readToday={readToday}
             streak={data.streak}
-            activeBook={data.activeBook}
             onLog={() => router.push('/(modals)/read-today' as Href)}
           />
-        </Reveal>
+        </View>
 
         {/* 4 — Reading stats (tinted blocks; almost-there lives in the hero + challenges) */}
-        <Reveal index={4}>
+        <View>
           <View style={styles.section}>
             <SectionHeader
               title="Your reading"
               actionLabel="All stats"
               onAction={() => router.push('/(tabs)/stats' as Href)}
             />
-            <View style={styles.statBlocks}>
-              <StatBlock icon="reader-outline" art="accent" tint={t.accentMuted} color={t.accentText} value={stats.lifetimePages.toLocaleString()} label="PAGES" t={t} />
-              <StatBlock icon="time-outline" art="ember" tint={t.emberMuted} color={t.ember} value={`${stats.lifetimeHours}h`} label="READ" t={t} />
-              <StatBlock icon="checkmark-done-outline" art="gold" tint={t.goldMuted} color={t.gold} value={`${stats.booksFinished}`} label="BOOKS" t={t} />
-            </View>
+            {/* Level and lifetime totals in ONE compact card (2026-12-01). They were
+                three tall tinted tiles plus a separate level card: two blocks of
+                Home spent on what the Stats tab already shows in full. */}
+            <Card padded style={styles.readingCard}>
+              <View style={styles.levelCard}>
+                <LevelNameBadge levelName={data.user.levelName} context="home" />
+                <View style={styles.xpWrap}>
+                  <ProgressBar animateOnMount={false}
+                    value={data.user.totalXp - data.prevLevelXp}
+                    max={Math.max(1, data.xpToNextLevel - data.prevLevelXp)}
+                    // Thicker than the book's 6dp bar so the two don't read as a pair.
+                    height={10}
+                    accent={PALETTE.gold}
+                  />
+                  <Text style={[styles.xpText, { color: t.textSec }]}>
+                    {data.user.totalXp.toLocaleString()} XP · Level {data.user.level}
+                  </Text>
+                </View>
+              </View>
+              <View style={[styles.totals, { borderTopColor: t.bgTer }]}>
+                <Total value={stats.lifetimePages.toLocaleString()} label="PAGES" t={t} />
+                <Total value={`${stats.lifetimeHours}h`} label="READ" t={t} divider />
+                <Total value={`${stats.booksFinished}`} label="BOOKS" t={t} divider />
+              </View>
+            </Card>
           </View>
-        </Reveal>
-
-        {/* 5 — Shelf Builder (level / XP) */}
-        <Reveal index={5}>
-          <Card padded style={styles.levelCard}>
-            <LevelNameBadge levelName={data.user.levelName} context="home" />
-            <View style={styles.xpWrap}>
-              <ProgressBar
-                value={data.user.totalXp - data.prevLevelXp}
-                max={Math.max(1, data.xpToNextLevel - data.prevLevelXp)}
-                height={6}
-                accent={PALETTE.gold}
-              />
-              <Text style={[styles.xpText, { color: t.textSec }]}>
-                {data.user.totalXp.toLocaleString()} XP · Level {data.user.level}
-              </Text>
-            </View>
-          </Card>
-        </Reveal>
+        </View>
 
         {/* 6 — Up next (TBR) */}
-        <Reveal index={6}>
+        <View>
           <View style={styles.section}>
             <SectionHeader
               title="Up next"
@@ -460,11 +474,11 @@ export default function Home() {
               </Pressable>
             </Carousel>
           </View>
-        </Reveal>
+        </View>
 
         {/* 7 — Recent sessions */}
         {recentSessions.length > 0 ? (
-          <Reveal index={7}>
+          <View>
             <View style={styles.section}>
               <SectionHeader
                 title="Recent sessions"
@@ -477,12 +491,12 @@ export default function Home() {
                 ))}
               </View>
             </View>
-          </Reveal>
+          </View>
         ) : null}
 
         {/* 8 — Challenges (hidden when there's nothing to chase) */}
         {challenges.length > 0 ? (
-          <Reveal index={recentSessions.length > 0 ? 8 : 7}>
+          <View>
             <View style={styles.section}>
               <SectionHeader title="Challenges" />
               <Carousel>
@@ -491,9 +505,10 @@ export default function Home() {
                 ))}
               </Carousel>
             </View>
-          </Reveal>
+          </View>
         ) : null}
       </ScrollView>
+      </Animated.View>
       <RefreshingOverlay refreshing={refreshing} top={insets.top + 8} />
     </ScreenBackground>
   );
@@ -501,33 +516,15 @@ export default function Home() {
 
 // Module-level so cards don't remount (and reload covers) on focus refetches.
 
-// A tinted, ink-bordered stat block on a hard shadow — one reward colour each, the
-// same neubrutalist language as the session-complete cards.
-function StatBlock({
-  icon,
-  art,
-  tint,
-  color,
-  value,
-  label,
-  t,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  /** Painted variant to serve; StatBlock's own `tint` is the tile background. */
-  art?: IconTint;
-  tint: string;
-  color: string;
-  value: string;
-  label: string;
-  t: ReturnType<typeof useTheme>;
-}) {
+// One lifetime total in the reading card's bottom row: figure over label, both
+// mono, a hairline between neighbours.
+function Total({ value, label, t, divider }: { value: string; label: string; t: ReturnType<typeof useTheme>; divider?: boolean }) {
   return (
-    <View style={[styles.statBlock, { backgroundColor: tint, borderColor: t.border }]}>
-      <AppIcon name={icon} tint={art} size={20} color={color} />
-      <Text style={[styles.statBlockValue, { color: t.text }]} numberOfLines={1} adjustsFontSizeToFit>
+    <View style={[styles.total, divider && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.textTer }]}>
+      <Text style={[styles.totalValue, { color: t.text }]} numberOfLines={1} adjustsFontSizeToFit>
         {value}
       </Text>
-      <Text style={[styles.statBlockLabel, { color: t.textSec }]}>{label}</Text>
+      <Text style={[styles.totalLabel, { color: t.textSec }]}>{label}</Text>
     </View>
   );
 }
@@ -603,6 +600,7 @@ function HomeSkeleton({ topInset }: { topInset: number }) {
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   content: { paddingHorizontal: 18, gap: 18 },
   skelHeaderText: { flex: 1, gap: 6 },
   skelRow: { flexDirection: 'row', gap: 10 },
@@ -612,39 +610,30 @@ const styles = StyleSheet.create({
   avatarImg: { width: '100%', height: '100%' },
   avatarText: { fontFamily: FONTS.uiBold, fontSize: 19 },
   headerText: { flex: 1, gap: 1 },
-  greeting: { fontFamily: FONTS.uiSemiBold, fontSize: 11, letterSpacing: 1.6, textTransform: 'uppercase' },
+  // One tracking (1.2) for every small-caps label on Home; it was 1.6 here, 1 on cards.
+  greeting: { fontFamily: FONTS.uiSemiBold, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' },
   name: { fontFamily: FONTS.serif, fontSize: 33, lineHeight: 37 },
   iconBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
-  // Stat tiles
-  statBlocks: { flexDirection: 'row', gap: 10 },
-  statBlock: {
-    flex: 1,
-    borderRadius: RADIUS.md,
-    borderWidth: BORDER_WIDTH,
-    ...SHADOW.sm,
-    paddingVertical: 16,
-    paddingHorizontal: 6,
-    minHeight: 96,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  statBlockValue: { fontFamily: FONTS.monoBold, fontSize: 22, lineHeight: 24, fontVariant: ['tabular-nums'], includeFontPadding: false },
-  statBlockLabel: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.8 },
-
+  // Your reading: level row + a row of lifetime totals
+  readingCard: { gap: 14 },
+  totals: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
+  total: { flex: 1, alignItems: 'center', gap: 3, paddingHorizontal: 4 },
+  totalValue: { fontFamily: FONTS.monoBold, fontSize: 18, lineHeight: 22, fontVariant: ['tabular-nums'], includeFontPadding: false },
+  totalLabel: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.8 },
 
   levelCard: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   xpWrap: { flex: 1, gap: 5 },
-  xpText: { fontFamily: FONTS.uiMedium, fontSize: 12 },
+  xpText: { fontFamily: FONTS.mono, fontSize: 12, fontVariant: ['tabular-nums'] },
 
-  kicker: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1, marginBottom: 12 },
+  kicker: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1.2, marginBottom: 12 },
   bookRow: { flexDirection: 'row', gap: 14 },
+  bookChev: { alignSelf: 'center' },
   bookInfo: { flex: 1, gap: 3, justifyContent: 'center' },
   bookTitle: { fontFamily: FONTS.uiSemiBold, fontSize: 17, lineHeight: 22 },
   bookAuthor: { fontFamily: FONTS.uiRegular, fontSize: 13 },
   bookProgress: { gap: 5, marginTop: 8 },
-  pageText: { fontFamily: FONTS.uiMedium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  pageText: { fontFamily: FONTS.mono, fontSize: 12, fontVariant: ['tabular-nums'] },
   // Primary CTAs match PrimaryButton: 52 tall, thick ink border, lg radius.
   startBtn: {
     flexDirection: 'row',
@@ -662,7 +651,9 @@ const styles = StyleSheet.create({
   emptyCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20, minHeight: 52, borderRadius: RADIUS.lg, borderWidth: BORDER_WIDTH_THICK },
   emptyCtaText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
 
-  section: { gap: 14 },
+  // Extra air above titled sections (18 + 10) so cards and sections stop running
+  // together at one even gap; cards keep the plain 18.
+  section: { gap: 14, marginTop: 10 },
   sessionList: { gap: 8 },
   carousel: { marginHorizontal: -18 },
   // A horizontal ScrollView clips vertical overflow, and these cards carry

@@ -6,7 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, RADIUS } from '@/theme/tokens';
-import { coverGrid } from '@/theme/layout';
+import { coverGrid, useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { useApi } from '@/services/ApiContext';
 import { UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
@@ -22,6 +23,8 @@ export default function TBR() {
   const router = useRouter();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
   // Measured against the centred reading column (tablets), never the device.
   const { width } = useWindowDimensions();
   const { columns, cellWidth } = coverGrid(width, 2, 16);
@@ -64,13 +67,13 @@ export default function TBR() {
           </View>
         </View>
       ) : (
-        <FlatList
+        <FlatList {...fabScroll}
           data={books}
           keyExtractor={(item) => item.id}
           key={String(columns)}
           numColumns={columns}
           columnWrapperStyle={styles.column}
-          contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 32 }]}
+          contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: tabSpace }]}
           showsVerticalScrollIndicator={false}
           removeClippedSubviews
           initialNumToRender={9}

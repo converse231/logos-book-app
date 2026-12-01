@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { StyleProp, ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { EASE } from '@/theme/motion';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -39,8 +40,8 @@ export function Sparkle({ size = 16, color, delay = 0, twinkle = true, style }: 
       delay,
       withRepeat(
         withSequence(
-          withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }),
-          withTiming(0.3, { duration: 900, easing: Easing.inOut(Easing.quad) })
+          withTiming(1, { duration: 900, easing: EASE.breathe }),
+          withTiming(0.3, { duration: 900, easing: EASE.breathe })
         ),
         -1,
         true

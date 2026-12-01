@@ -37,6 +37,7 @@ export function OfflineNotice({
         <PressBlock
           onPress={onRetry}
           haptic="light"
+          hitSlop={8}
           offset={2}
           radius={RADIUS.sm}
           accessibilityLabel="Try the search again"

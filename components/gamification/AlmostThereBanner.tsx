@@ -15,12 +15,15 @@ interface AlmostThereBannerProps {
   /** Which painted variant to serve. Must match `color`, or the art and the
    *  progress bar end up different hues. */
   tint?: IconTint;
+  /** Bar fill when it should differ from `color` — e.g. the bright PALETTE.gold
+   *  fill behind a darker gold text/icon tone. Defaults to `color`. */
+  barColor?: string;
   onPress?: () => void;
 }
 
 // "You're almost there" nudge (blueprint component). A near-complete progress bar
 // — loss-aversion pull toward the next unlock. Tone-coloured so it isn't coral.
-export function AlmostThereBanner({ label, progress, icon = 'ribbon', color, tint = 'lilac', onPress }: AlmostThereBannerProps) {
+export function AlmostThereBanner({ label, progress, icon = 'ribbon', color, tint = 'lilac', barColor, onPress }: AlmostThereBannerProps) {
   const t = useTheme();
   const c = color ?? t.level;
   const Wrapper: typeof Pressable | typeof View = onPress ? Pressable : View;
@@ -41,7 +44,7 @@ export function AlmostThereBanner({ label, progress, icon = 'ribbon', color, tin
         </Text>
         {onPress ? <Ionicons name="chevron-forward" size={16} color={c} /> : null}
       </View>
-      <ProgressBar value={progress} max={1} height={6} accent={c} />
+      <ProgressBar value={progress} max={1} height={6} accent={barColor ?? c} />
     </Wrapper>
   );
 }

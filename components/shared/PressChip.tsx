@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Pressable, StyleProp, ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -7,7 +7,7 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { tapPulse } from '@/theme/motion';
+import { DURATION, EASE, glide, tapPulse } from '@/theme/motion';
 
 interface PressChipProps {
   onPress: () => void;
@@ -48,24 +48,32 @@ export function PressChip({
   const press = useSharedValue(0);
   const pop = useSharedValue(1);
 
+  // Pop only on the CHANGE to selected. Keyed on `selected` alone, the chip that
+  // was already selected popped every time a screen mounted (book detail, the
+  // Library filters, filter-sort), which confirmed nothing.
+  const wasSelected = useRef(selected);
   useEffect(() => {
-    if (reduce || !selected) return;
+    const became = selected && !wasSelected.current;
+    wasSelected.current = selected;
+    if (reduce || !became) return;
     // A small rise and a long settle — acknowledged, not bounced.
     pop.value = tapPulse(1.05);
   }, [selected, reduce, pop]);
 
   const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pop.value * (1 - press.value * 0.04) }],
+    // Reduced motion: dim instead of scale.
+    transform: [{ scale: reduce ? 1 : pop.value * (1 - press.value * 0.04) }],
+    opacity: reduce ? 1 - press.value * 0.3 : 1,
   }));
 
   return (
     <Animated.View style={[containerStyle, animStyle]}>
       <Pressable
         onPressIn={() => {
-          if (!reduce && !disabled) press.value = withTiming(1, { duration: 70 });
+          if (!disabled) press.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
         }}
         onPressOut={() => {
-          if (!reduce && !disabled) press.value = withTiming(0, { duration: 120 });
+          if (!disabled) press.value = glide(0, DURATION.release - 100);
         }}
         onPress={() => {
           if (disabled) return;

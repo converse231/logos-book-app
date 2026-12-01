@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
   interpolateColor,
+  useAnimatedProps,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -10,12 +12,15 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, BORDER_WIDTH, BORDER_WIDTH_THICK, SHADOW, RADIUS } from '@/theme/tokens';
-import { glide, DURATION } from '@/theme/motion';
+import { glide, DURATION, EASE } from '@/theme/motion';
 
 interface SessionControlBarProps {
   isPaused: boolean;
   canStop: boolean;
-  stopUnlocksInSec?: number;
+  /** Focus mode: the running clock and the committed length, so the locked
+   *  Finish can count down on the UI thread (no per-second re-render). */
+  elapsedSec?: SharedValue<number>;
+  lockSec?: number;
   /** Pause is hidden in focus mode (a committed, un-pausable session). */
   showPause?: boolean;
   /** Long-press escape while a focus block is still locked — ends early and
@@ -27,10 +32,34 @@ interface SessionControlBarProps {
 
 // Locked-finish countdown: seconds for a short wait, m:ss once it's a minute+.
 function formatLock(sec: number): string {
+  'worklet';
   if (sec < 60) return `${sec}s`;
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+Animated.addWhitelistedNativeProps({ text: true });
+const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
+
+// "FINISH IN m:ss", formatted on the UI thread from the tracker's clock, like
+// SessionTimer. Rounded UP so it reads 1s until the moment Finish unlocks.
+function LockCountdown({ elapsedSec, lockSec, color }: { elapsedSec: SharedValue<number>; lockSec: number; color: string }) {
+  const animatedProps = useAnimatedProps(() => {
+    const left = Math.max(0, Math.ceil(lockSec - elapsedSec.value));
+    const text = `FINISH IN ${formatLock(left)}`;
+    return { text, defaultValue: text } as any;
+  });
+  return (
+    <AnimatedTextInput
+      editable={false}
+      pointerEvents="none"
+      animatedProps={animatedProps}
+      style={[styles.lockedText, styles.lockedInput, { color }]}
+      importantForAccessibility="no"
+      accessibilityElementsHidden
+    />
+  );
 }
 
 /**
@@ -42,8 +71,10 @@ function formatLock(sec: number): string {
  * shadows inside it would be heavy, so the buttons stay flat and express the same
  * hierarchy through scale instead.
  *
- * primary   squeezes further and springs back past rest on release
- * secondary squeezes less, warms its fill, and returns without overshoot
+ * primary   squeezes further (0.95)
+ * secondary squeezes less (0.97) and warms its fill
+ * Both return on the house ease-out with no overshoot; this bar is used every
+ * session, so the release stays quick.
  */
 function BarButton({
   onPress,
@@ -78,8 +109,7 @@ function BarButton({
   const isPrimary = emphasis === 'primary';
 
   const anim = useAnimatedStyle(() => ({
-    // Primary squeezes to 0.95 so the spring's overshoot is actually visible —
-    // at 0.97 the bounce is a rounding error. Secondary stays shallow on purpose.
+    // Primary squeezes a little deeper than secondary: that depth is the hierarchy.
     transform: [{ scale: 1 - p.value * (isPrimary ? 0.05 : 0.03) }],
     backgroundColor: isPrimary ? fill : interpolateColor(p.value, [0, 1], [fill, t.bgTer]),
   }));
@@ -88,11 +118,11 @@ function BarButton({
     <Animated.View style={[styles.btnWrap, anim, style]}>
       <Pressable
         onPressIn={() => {
-          if (!reduce && !disabled) p.value = withTiming(1, { duration: 70 });
+          if (!reduce && !disabled) p.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
         }}
         onPressOut={() => {
           if (reduce || disabled) return;
-          p.value = glide(0, isPrimary ? DURATION.release + 120 : DURATION.release - 100);
+          p.value = glide(0, isPrimary ? DURATION.release : DURATION.release - 100);
         }}
         onPress={onPress}
         onLongPress={onLongPress}
@@ -127,7 +157,8 @@ function BarButton({
 export function SessionControlBar({
   isPaused,
   canStop,
-  stopUnlocksInSec = 0,
+  elapsedSec,
+  lockSec = 0,
   showPause = true,
   onEndEarly,
   onTogglePause,
@@ -137,8 +168,11 @@ export function SessionControlBar({
 
   // ── Focus mode: a single locked Finish (countdown + hold-to-end-early) ────────
   if (!showPause) {
-    const focusLocked = !canStop && stopUnlocksInSec > 0;
-    const lockedLabel = stopUnlocksInSec > 0 ? `FINISH IN ${formatLock(stopUnlocksInSec)}` : 'RESUME TO FINISH';
+    const focusLocked = !canStop && lockSec > 0;
+    // Static for screen readers: a label that changes every second is noise.
+    const lockedLabel = focusLocked
+      ? `Finish unlocks after your ${Math.round(lockSec / 60)} minute focus session`
+      : 'Resume to finish';
     return (
       <View style={[styles.bar, { backgroundColor: t.glass, borderColor: t.border }]}>
         <BarButton
@@ -172,7 +206,11 @@ export function SessionControlBar({
             </>
           ) : (
             <View style={styles.lockedCol}>
-              <Text style={[styles.lockedText, { color: t.textSec }]}>{lockedLabel}</Text>
+              {focusLocked && elapsedSec ? (
+                <LockCountdown elapsedSec={elapsedSec} lockSec={lockSec} color={t.textSec} />
+              ) : (
+                <Text style={[styles.lockedText, { color: t.textSec }]}>RESUME TO FINISH</Text>
+              )}
               {focusLocked ? <Text style={[styles.holdHint, { color: t.textTer }]}>HOLD TO END EARLY</Text> : null}
             </View>
           )}
@@ -256,5 +294,7 @@ const styles = StyleSheet.create({
   locked: { opacity: 0.7 },
   lockedCol: { alignItems: 'center', justifyContent: 'center', gap: 2 },
   lockedText: { fontFamily: FONTS.monoMedium, fontSize: 13, fontVariant: ['tabular-nums'] },
+  // A TextInput carries its own padding and alignment; match the Text it replaced.
+  lockedInput: { padding: 0, textAlign: 'center' },
   holdHint: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 0.8 },
 });

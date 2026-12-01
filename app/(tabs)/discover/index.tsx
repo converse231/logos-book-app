@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
@@ -18,8 +20,8 @@ import { SectionHeader } from '@/components/shared/SectionHeader';
 
 // NYT lists surfaced as carousels (encoded name → display title).
 const NYT_LISTS: { name: string; title: string }[] = [
-  { name: 'hardcover-fiction', title: 'NYT Bestsellers · Fiction' },
-  { name: 'hardcover-nonfiction', title: 'NYT Bestsellers · Nonfiction' },
+  { name: 'hardcover-fiction', title: 'Fiction' },
+  { name: 'hardcover-nonfiction', title: 'Nonfiction' },
 ];
 
 const TOP_CATEGORIES = ['Fiction', 'Mystery', 'Thriller']; // populated with covers
@@ -35,6 +37,8 @@ export default function Discover() {
   const router = useRouter();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [forYou, setForYou] = useState<BookSearchResult[] | null>(null);
@@ -100,6 +104,9 @@ export default function Discover() {
   }, [api, nonce]);
 
   const topGenre = profile?.genrePrefs?.[0];
+  // "For you" already shows this subject — don't repeat it as a category shelf.
+  const forYouSubject = toSubject(topGenre ?? 'fiction').toLowerCase();
+  const notForYou = (c: string) => toSubject(c).toLowerCase() !== forYouSubject;
   const openBook = (b: BookSearchResult) => {
     Haptics.selectionAsync();
     // The reader already picked this book — show them the book, not a search
@@ -119,12 +126,20 @@ export default function Discover() {
 
   return (
     <ScreenBackground>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 28 }]}
+      <ScrollView {...fabScroll}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
       >
-        <Reveal index={0}>
-          <Text style={[styles.title, { color: t.text }]}>Discover</Text>
+        <Reveal index={0} style={styles.titleRow}>
+          <Text accessibilityRole="header" style={[styles.title, { color: t.text }]}>Discover</Text>
+          <Pressable
+            onPress={() => { Haptics.selectionAsync(); router.push('/(modals)/add-book' as Href); }}
+            accessibilityRole="button"
+            accessibilityLabel="Search for a book"
+            style={({ pressed }) => [styles.searchBtn, { backgroundColor: t.bgSec, borderColor: t.border }, pressed && { opacity: 0.7 }]}
+          >
+            <Ionicons name="search" size={20} color={t.text} />
+          </Pressable>
         </Reveal>
 
         {offline ? (
@@ -160,12 +175,21 @@ export default function Discover() {
         {/* Mood Reader is parked (every open spends Anthropic credit). The AI recs
             live at app/ai/ — bring them back here as a row or banner routed to /ai. */}
 
-        {/* NYT Bestsellers — cached weekly server-side. Attribution required by ToS. */}
+        {/* NYT Bestsellers — cached weekly server-side. One section header with the
+            ToS-required attribution once, then the lists as its child rows. It was
+            two 26pt "NYT Bestsellers · …" titles (wrapping) each repeating the
+            attribution. Hidden when both lists came back empty. */}
+        {NYT_LISTS.every((l) => bestsellers[l.name] !== null && bestsellers[l.name]!.length === 0) ? null : (
+          <View style={styles.padded}>
+            <SectionHeader title="NYT Bestsellers" />
+            <Text style={[styles.attribution, { color: t.textTer }]}>Data provided by The New York Times</Text>
+          </View>
+        )}
         {NYT_LISTS.map((l) => (
           <DiscoverRow
             key={l.name}
             title={l.title}
-            subtitle="Data provided by The New York Times"
+            size="sm"
             books={bestsellers[l.name] ?? []}
             loading={bestsellers[l.name] === null}
             onTapBook={openBook}
@@ -176,9 +200,10 @@ export default function Discover() {
         <View style={styles.padded}>
           <SectionHeader title="Browse by category" />
         </View>
-        {TOP_CATEGORIES.map((c) => (
+        {TOP_CATEGORIES.filter(notForYou).map((c) => (
           <DiscoverRow
             key={c}
+            size="sm"
             title={c}
             books={cats[c] ?? []}
             loading={cats[c] === null}
@@ -192,6 +217,7 @@ export default function Discover() {
             onPress={() => { Haptics.selectionAsync(); setMoreOpen((v) => !v); }}
             accessibilityRole="button"
             accessibilityLabel={moreOpen ? 'Hide more categories' : 'Browse more categories'}
+            accessibilityState={{ expanded: moreOpen }}
             style={({ pressed }) => [styles.moreBtn, { borderColor: t.border, backgroundColor: t.bgSec }, pressed && { opacity: 0.7 }]}
           >
             <Ionicons name={moreOpen ? 'chevron-up' : 'apps-outline'} size={18} color={t.text} />
@@ -199,7 +225,7 @@ export default function Discover() {
           </Pressable>
           {moreOpen ? (
             <View style={styles.chips}>
-              {MORE_CATEGORIES.map((c) => (
+              {MORE_CATEGORIES.filter(notForYou).map((c) => (
                 <Pressable key={c} onPress={() => browse(c, `subject:${toSubject(c)}`)} accessibilityRole="button" accessibilityLabel={`Browse ${c}`} style={({ pressed }) => [styles.chip, { backgroundColor: t.bgSec, borderColor: t.border }, pressed && { opacity: 0.7 }]}>
                   <Text style={[styles.chipText, { color: t.text }]}>{c}</Text>
                 </Pressable>
@@ -235,11 +261,11 @@ function AuthorCard({ name, photo, onPress }: { name: string; photo: string | nu
       accessibilityLabel={`About ${name} and their books`}
       style={({ pressed }) => [styles.authorCard, { backgroundColor: t.bgSec, borderColor: t.border }, pressed && { opacity: 0.7 }]}
     >
-      <View style={[styles.authorGlyph, { backgroundColor: t.accentMuted, borderColor: t.accent }]}>
+      <View style={[styles.authorGlyph, { backgroundColor: t.bgTer, borderColor: t.border }]}>
         {showPhoto ? (
           <Image source={{ uri: photo! }} style={styles.authorPhoto} contentFit="cover" onError={() => setFailed(true)} />
         ) : (
-          <Text style={[styles.authorInitial, { color: t.accentText }]}>{name.charAt(0)}</Text>
+          <Text style={[styles.authorInitial, { color: t.text }]}>{name.charAt(0)}</Text>
         )}
       </View>
       <Text style={[styles.authorName, { color: t.text }]} numberOfLines={2}>{name}</Text>
@@ -250,7 +276,10 @@ function AuthorCard({ name, photo, onPress }: { name: string; photo: string | nu
 const styles = StyleSheet.create({
   content: { gap: 22 },
   padded: { paddingHorizontal: 18 },
-  title: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 40, paddingHorizontal: 18 },
+  attribution: { fontFamily: FONTS.uiRegular, fontSize: 12, marginTop: 4 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
+  title: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 40 },
+  searchBtn: { width: 44, height: 44, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
   section: { gap: 12, paddingHorizontal: 18 },
   moreBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH },
@@ -260,7 +289,7 @@ const styles = StyleSheet.create({
   chipText: { fontFamily: FONTS.uiSemiBold, fontSize: 14 },
 
   authorWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  authorCard: { width: '48%', flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH },
+  authorCard: { flexBasis: '48%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH },
   authorGlyph: { width: 44, height: 44, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   authorPhoto: { width: '100%', height: '100%' },
   authorInitial: { fontFamily: FONTS.displayBold, fontSize: 20 },

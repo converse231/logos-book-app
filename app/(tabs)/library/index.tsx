@@ -21,8 +21,9 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, NO_FONT_PAD, RADIUS, hardShadow } from '@/theme/tokens';
-import { coverGrid } from '@/theme/layout';
+import { BORDER_WIDTH, FONTS, NO_FONT_PAD, RADIUS, hardShadow } from '@/theme/tokens';
+import { coverGrid, useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { useApi } from '@/services/ApiContext';
 import { ReadingStatus, UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
@@ -38,17 +39,18 @@ import { RefreshingOverlay, HIDDEN_SPINNER } from '@/components/shared/Refreshin
 import { getBookProgress } from '@/components/library/bookProgress';
 import { useLibraryStore, isLibraryFilterActive } from '@/stores/libraryStore';
 import { EASE } from '@/theme/motion';
-import { STATUS_SHORT } from '@/lib/readingStatus';
+import { STATUS_LABEL, STATUS_SHORT } from '@/lib/readingStatus';
 
 type StatusTab = 'all' | ReadingStatus;
 
-const STATUS_TABS: { key: StatusTab; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'reading', label: STATUS_SHORT.reading },
-  { key: 'tbr', label: STATUS_SHORT.tbr },
-  { key: 'finished', label: STATUS_SHORT.finished },
-  { key: 'want', label: STATUS_SHORT.want },
-  { key: 'dnf', label: STATUS_SHORT.dnf },
+// `a11y` is the full name: VoiceOver spells "TBR" / "DNF" out letter by letter.
+const STATUS_TABS: { key: StatusTab; label: string; a11y: string }[] = [
+  { key: 'all', label: 'All', a11y: 'All books' },
+  ...(['reading', 'tbr', 'finished', 'want', 'dnf'] as const).map((k) => ({
+    key: k,
+    label: STATUS_SHORT[k],
+    a11y: STATUS_LABEL[k],
+  })),
 ];
 
 // Library shelf (blueprint Section 3). Two-column grid of the user's books with
@@ -60,6 +62,8 @@ export default function Library() {
   const router = useRouter();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const dockBottom = useTabBarSpace(12);
+  const fabScroll = useFabScroll();
   const reduce = useReducedMotion();
   // The shelf lives inside the centred reading column on tablets, so cells are
   // measured against the COLUMN, not the device — otherwise 3 columns on an iPad
@@ -71,8 +75,10 @@ export default function Library() {
   // useAnimatedKeyboard on BOTH platforms — it takes control of the Android keyboard
   // when mounted, so we must apply the height there too (not just iOS).
   const keyboard = useAnimatedKeyboard();
+  // The dock rests above the floating tab bar, which the keyboard covers, so it
+  // lifts only as far as 12dp over the keyboard, not by the keyboard's full height.
   const dockStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -keyboard.height.value }],
+    transform: [{ translateY: -Math.max(0, keyboard.height.value + 12 - dockBottom) }],
   }));
 
   const [books, setBooks] = useState<UserBook[] | null>(null);
@@ -131,12 +137,17 @@ export default function Library() {
   }, [books, statusTab, query, sort, formatFilter, favoritesOnly]);
 
   const goDetail = (id: string) => router.push(`/(tabs)/library/${id}` as Href);
+  const shelfEmpty = books !== null && books.length === 0;
+  const clearNarrowing = () => {
+    setQuery('');
+    useLibraryStore.getState().reset(); // filters + sort only; the grid/list view survives reset()
+  };
 
   const Header = (
     <View style={styles.header}>
       <View style={styles.titleRow}>
         <View style={styles.titleText}>
-          <Text style={[styles.title, { color: t.text }]}>Library</Text>
+          <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">Library</Text>
           <Text style={[styles.count, { color: t.textSec }]}>
             {books ? `${visible.length} ${visible.length === 1 ? 'book' : 'books'}` : ' '}
           </Text>
@@ -148,15 +159,18 @@ export default function Library() {
             onPress={() => { Haptics.selectionAsync(); setView(view === 'grid' ? 'list' : 'grid'); }}
             t={t}
           />
-          <PressBlock
-            onPress={() => router.push('/(modals)/add-book' as Href)}
-            accessibilityLabel="Add book"
-            offset={3}
-            style={[styles.addBtn, { backgroundColor: t.accent, borderColor: t.accent }]}
-          >
-            <Ionicons name="add" size={20} color={t.onAccent} />
-            <Text style={[styles.addBtnText, { color: t.onAccent }]}>Add book</Text>
-          </PressBlock>
+          {/* Hidden on an empty shelf: the empty state's button is the one primary there. */}
+          {shelfEmpty ? null : (
+            <PressBlock
+              onPress={() => router.push('/(modals)/add-book' as Href)}
+              accessibilityLabel="Add book"
+              offset={3}
+              style={[styles.addBtn, { backgroundColor: t.accent, borderColor: t.border }]}
+            >
+              <Ionicons name="add" size={20} color={t.onAccent} />
+              <Text style={[styles.addBtnText, { color: t.onAccent }]}>Add book</Text>
+            </PressBlock>
+          )}
         </View>
       </View>
 
@@ -177,11 +191,9 @@ export default function Library() {
               key={tab.key}
               selected={active}
               onPress={() => setStatusTab(tab.key)}
-              accessibilityLabel={tab.label}
-              style={[
-                styles.tab,
-                { borderColor: active ? t.accent : t.border, backgroundColor: active ? t.accentMuted : 'transparent' },
-              ]}
+              accessibilityLabel={tab.a11y}
+              // Selected = coral outline + muted fill, the chip-selected look used across the app.
+              style={[styles.tab, { borderColor: active ? t.accent : t.border, backgroundColor: active ? t.accentMuted : 'transparent' }]}
             >
               <Text style={[styles.tabText, { color: active ? t.accentText : t.textSec }]}>{tab.label}</Text>
             </PressChip>
@@ -199,7 +211,7 @@ export default function Library() {
         <SkeletonGrid cellWidth={cellWidth} topInset={insets.top + 8} />
       ) : (
         <Animated.View style={styles.flex} entering={reduce ? undefined : FadeIn.duration(300).easing(EASE.out)}>
-          <FlatList
+          <FlatList {...fabScroll}
             key={`${view}-${columns}`}
             data={visible}
             keyExtractor={(item) => item.id}
@@ -208,7 +220,7 @@ export default function Library() {
             columnWrapperStyle={view === 'grid' ? styles.column : undefined}
             contentContainerStyle={[
               styles.content,
-              { paddingTop: insets.top + 8, paddingBottom: 104 },
+              { paddingTop: insets.top + 8, paddingBottom: dockBottom + 80 },
             ]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
@@ -229,10 +241,12 @@ export default function Library() {
             ListEmptyComponent={
               <EmptyState
                 t={t}
-                shelfEmpty={books.length === 0}
+                shelfEmpty={shelfEmpty}
                 statusTab={statusTab}
                 narrowed={query.trim().length > 0 || filterActive}
                 onAdd={() => router.push('/(modals)/add-book' as Href)}
+                onGoReading={() => setStatusTab('reading')}
+                onClear={clearNarrowing}
               />
             }
           />
@@ -240,9 +254,13 @@ export default function Library() {
       )}
 
       {/* Bottom-anchored search (thumb zone), lifted above the centre FAB.
-          Hidden until the shelf has loaded — searching nothing is pointless. */}
-      {books ? (
-        <Animated.View style={[styles.searchDock, { bottom: 24 }, dockStyle]} pointerEvents="box-none">
+          Hidden until the shelf has books — searching nothing is pointless. */}
+      {books && books.length > 0 ? (
+        <Animated.View
+          style={[styles.searchDock, { bottom: dockBottom }, dockStyle]}
+          entering={reduce ? undefined : FadeIn.duration(300).easing(EASE.out)}
+          pointerEvents="box-none"
+        >
           <View style={[styles.searchBar, { backgroundColor: t.bgSec, borderColor: t.border }, hardShadow(t.shadow)]}>
             <Ionicons name="search" size={18} color={t.textSec} />
             <TextInput
@@ -260,15 +278,18 @@ export default function Library() {
               </Pressable>
             ) : null}
           </View>
-          <Pressable
+          {/* PressBlock, not a bare Pressable: it is drawn as a hard-shadow block, so
+              it must press into its shadow like Add book beside it. */}
+          <PressBlock
             onPress={() => router.push('/(modals)/filter-sort' as Href)}
-            accessibilityRole="button"
+            haptic="light"
+            offset={4}
             accessibilityLabel="Filter and sort"
-            style={[styles.filterBtn, { backgroundColor: t.bgSec, borderColor: filterActive ? t.accent : t.border }, hardShadow(t.shadow)]}
+            style={[styles.filterBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}
           >
             <Ionicons name="options-outline" size={20} color={filterActive ? t.accentText : t.text} />
             {filterActive ? <View style={[styles.filterDot, { backgroundColor: t.accent, borderColor: t.bgSec }]} /> : null}
-          </Pressable>
+          </PressBlock>
         </Animated.View>
       ) : null}
 
@@ -282,36 +303,36 @@ function IconBtn({
   label,
   onPress,
   t,
-  primary = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
   t: ReturnType<typeof useTheme>;
-  primary?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
+      hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => [
         styles.iconBtn,
-        {
-          backgroundColor: primary ? t.accent : t.bgSec,
-          borderColor: primary ? t.accent : t.border,
-        },
+        { backgroundColor: t.bgSec, borderColor: t.border },
         pressed && { opacity: 0.8 },
       ]}
     >
-      <Ionicons name={icon} size={20} color={primary ? t.onAccent : t.text} />
+      <Ionicons name={icon} size={20} color={t.text} />
     </Pressable>
   );
 }
 
 // Per-category empty copy. Shown when a status tab has no books (and no search /
-// filter is narrowing the shelf) — each gets a prominent "Add books" CTA.
-const EMPTY_COPY: Record<StatusTab, { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; cta: string }> = {
+// filter is narrowing the shelf) — each gets a prominent "Add books" CTA, except
+// Finished and DNF: adding a book never lands it there, so they point at Reading.
+const EMPTY_COPY: Record<
+  StatusTab,
+  { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; cta: string; toReading?: true }
+> = {
   all: {
     icon: 'book-outline',
     title: 'Your shelf is empty',
@@ -327,8 +348,9 @@ const EMPTY_COPY: Record<StatusTab, { icon: keyof typeof Ionicons.glyphMap; titl
   finished: {
     icon: 'checkmark-done-outline',
     title: 'No finished books yet',
-    body: 'Books you complete will land here. Add one and start reading.',
-    cta: 'Add a book',
+    body: 'Books you complete will land here. Finish one you’re reading to see it.',
+    cta: 'Go to Reading',
+    toReading: true,
   },
   tbr: {
     icon: 'time-outline',
@@ -346,7 +368,8 @@ const EMPTY_COPY: Record<StatusTab, { icon: keyof typeof Ionicons.glyphMap; titl
     icon: 'close-circle-outline',
     title: 'Nothing set aside',
     body: 'Books you don’t finish will show up here. Nothing to see for now.',
-    cta: 'Add a book',
+    cta: 'Go to Reading',
+    toReading: true,
   },
 };
 
@@ -356,12 +379,16 @@ function EmptyState({
   statusTab,
   narrowed,
   onAdd,
+  onGoReading,
+  onClear,
 }: {
   t: ReturnType<typeof useTheme>;
   shelfEmpty: boolean;
   statusTab: StatusTab;
   narrowed: boolean;
   onAdd: () => void;
+  onGoReading: () => void;
+  onClear: () => void;
 }) {
   // A search query or active filter narrowed the shelf to nothing — an add
   // button here would be misleading, so show the "nothing matches" state.
@@ -375,6 +402,9 @@ function EmptyState({
         <Text style={[styles.emptyBody, { color: t.textSec }]}>
           Try a different tab, clear your search, or reset the filters.
         </Text>
+        <View style={styles.emptyCtaWrap}>
+          <PrimaryButton label="Clear search & filters" variant="secondary" size="md" onPress={onClear} />
+        </View>
       </View>
     );
   }
@@ -386,7 +416,11 @@ function EmptyState({
       <Text style={[styles.emptyTitle, { color: t.text }]}>{copy.title}</Text>
       <Text style={[styles.emptyBody, { color: t.textSec }]}>{copy.body}</Text>
       <View style={styles.emptyCtaWrap}>
-        <PrimaryButton label={copy.cta} icon="add" onPress={onAdd} />
+        {copy.toReading ? (
+          <PrimaryButton label={copy.cta} icon="book-outline" onPress={onGoReading} />
+        ) : (
+          <PrimaryButton label={copy.cta} icon="add" onPress={onAdd} />
+        )}
       </View>
     </View>
   );
@@ -419,9 +453,9 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   titleText: { gap: 1 },
   title: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 40 },
-  count: { fontFamily: FONTS.uiMedium, fontSize: 13 },
+  count: { fontFamily: FONTS.mono, fontSize: 12, fontVariant: ['tabular-nums'] },
   headerActions: { flexDirection: 'row', gap: 10, marginBottom: 2 },
-  iconBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -429,12 +463,12 @@ const styles = StyleSheet.create({
     height: 42,
     paddingHorizontal: 14,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
+    borderWidth: BORDER_WIDTH,
   },
   addBtnText: { fontFamily: FONTS.uiBold, fontSize: 14, ...NO_FONT_PAD },
   tabsScroll: { marginVertical: -6, marginLeft: -5 },
   tabs: { gap: 8, paddingRight: 18, paddingLeft: 5, paddingVertical: 6 },
-  tab: { paddingHorizontal: 16, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  tab: { paddingHorizontal: 16, minHeight: 44, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   tabText: { fontFamily: FONTS.uiSemiBold, fontSize: 13, ...NO_FONT_PAD },
 
   searchDock: { position: 'absolute', left: 18, right: 18, flexDirection: 'row', gap: 10 },
@@ -445,7 +479,7 @@ const styles = StyleSheet.create({
     gap: 8,
     height: 52,
     borderRadius: RADIUS.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: BORDER_WIDTH,
     paddingHorizontal: 14,
   },
   searchInput: { flex: 1, fontFamily: FONTS.uiMedium, fontSize: 15, padding: 0 },
@@ -453,14 +487,14 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: RADIUS.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: BORDER_WIDTH,
     alignItems: 'center',
     justifyContent: 'center',
   },
   filterDot: { position: 'absolute', top: 9, right: 9, width: 9, height: 9, borderRadius: RADIUS.md, borderWidth: 1.5 },
 
   empty: { alignItems: 'center', paddingHorizontal: 28, paddingTop: 56, gap: 12 },
-  emptyIcon: { width: 64, height: 64, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  emptyIcon: { width: 64, height: 64, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   emptyTitle: { fontFamily: FONTS.uiBold, fontSize: 19 },
   emptyBody: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20, textAlign: 'center' },
   emptyCtaWrap: { marginTop: 6 },

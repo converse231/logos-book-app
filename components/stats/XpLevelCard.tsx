@@ -25,7 +25,7 @@ export function XpLevelCard({ levelName, level, totalXp, prevLevelXp, xpToNextLe
   const remaining = Math.max(0, xpToNextLevel - totalXp);
 
   return (
-    <Card glow padded style={styles.card}>
+    <Card padded style={styles.card}>
       <View style={styles.head}>
         {showLevelName ? <LevelNameBadge levelName={levelName} context="home" /> : null}
         <Text style={[styles.level, { color: t.textSec }]}>LEVEL {level}</Text>

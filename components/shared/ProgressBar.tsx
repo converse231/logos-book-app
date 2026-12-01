@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -41,21 +41,29 @@ export function ProgressBar({
 
   const [trackWidth, setTrackWidth] = useState(0);
   const fillPx = useSharedValue(0);
+  const placed = useRef(false);
 
   useEffect(() => {
     if (trackWidth === 0) return;
     const target = pct * trackWidth;
-    if (reduceMotion || !animateOnMount) {
+    // animateOnMount only governs the FIRST placement; a real change in value
+    // always animates (that is information). It used to skip both.
+    const first = !placed.current;
+    placed.current = true;
+    if (reduceMotion || (first && !animateOnMount)) {
       fillPx.value = target;
     } else {
       // A timing, not a spring: a bar that overshoots briefly displays a value
       // that is WRONG. The house ease-out gives the same soft landing with none.
-      fillPx.value = glide(target, DURATION.entrance + 200);
+      fillPx.value = glide(target, DURATION.base);
     }
   }, [pct, trackWidth, reduceMotion, animateOnMount, fillPx]);
 
-  // Only pixel numbers here — no percentage strings
-  const fillStyle = useAnimatedStyle(() => ({ width: fillPx.value }));
+  // The fill is a full-width bar slid in from the left (translateX), not a bar
+  // whose width grows: transform skips layout, width re-lays-out every frame.
+  // The track's overflow:hidden clips the off-screen part. Pixels only — no
+  // percentage strings in animated styles (Fabric precision crash).
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: fillPx.value - trackWidth }] }));
 
   return (
     <View
@@ -75,7 +83,7 @@ export function ProgressBar({
         style={[
           styles.fill,
           fillStyle,
-          { height, borderRadius: radius, backgroundColor: accent ?? t.accent },
+          { width: trackWidth, height, borderRadius: radius, backgroundColor: accent ?? t.accent },
         ]}
       />
     </View>

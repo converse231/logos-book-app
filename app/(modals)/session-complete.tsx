@@ -58,6 +58,8 @@ export default function SessionComplete() {
 
   const [fireConfetti, setFireConfetti] = useState(false);
   const [showInsight, setShowInsight] = useState(false);
+  // Height of Finish/Share, so the insight card docks above them, never over them.
+  const [actionsH, setActionsH] = useState(0);
   // Q is sized from the space the stage ACTUALLY got, not from the window. Deriving
   // it from window height meant that on layouts where the copy or the badge footer
   // ran tall, Q was drawn bigger than its flex allocation and bled over the
@@ -242,6 +244,7 @@ export default function SessionComplete() {
         <Animated.View
           entering={reduce ? undefined : FadeIn.delay(d(520)).duration(380).easing(EASE.out)}
           style={[styles.actions, { paddingBottom: insets.bottom + 14 }]}
+          onLayout={(e) => setActionsH(e.nativeEvent.layout.height)}
         >
           <PrimaryButton label="Finish" onPress={finish} />
           <PrimaryButton
@@ -264,6 +267,7 @@ export default function SessionComplete() {
           }}
           onSave={(id) => api.markInsightShared(id)}
           onAutoDismiss={() => setShowInsight(false)}
+          bottom={actionsH + 8}
         />
       ) : null}
     </View>

@@ -4,6 +4,10 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, BORDER_WIDTH, RADIUS } from '@/theme/tokens';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { DURATION, EASE, glide } from '@/theme/motion';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /*
  * The header for every pushed screen: a bordered back button, a centred title,
@@ -70,21 +74,30 @@ export function HeaderIconButton({
   style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
+  const reduce = useReducedMotion();
+  // A small scale press, like the rest of the app. The old instant opacity swap
+  // read as the button disabling itself and flickered on fast taps — on the most
+  // pressed button there is. Reduced motion dims instead of scaling.
+  const p = useSharedValue(0);
+  const pressStyle = useAnimatedStyle(() =>
+    reduce ? { opacity: 1 - p.value * 0.3 } : { transform: [{ scale: 1 - p.value * 0.05 }] }
+  );
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={onPress}
+      onPressIn={() => {
+        p.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
+      }}
+      onPressOut={() => {
+        p.value = glide(0, DURATION.release - 100);
+      }}
       hitSlop={12}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [
-        styles.button,
-        { backgroundColor: t.bgSec, borderColor: t.border },
-        pressed && styles.pressed,
-        style,
-      ]}
+      style={[styles.button, { backgroundColor: t.bgSec, borderColor: t.border }, pressStyle, style]}
     >
       <Ionicons name={icon} size={22} color={t.text} />
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -98,7 +111,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pressed: { opacity: 0.7 },
   titleBlock: { flex: 1, alignItems: 'center' },
   title: { fontFamily: FONTS.uiBold, fontSize: 18 },
   subtitle: { fontFamily: FONTS.mono, fontSize: 12, marginTop: 1 },

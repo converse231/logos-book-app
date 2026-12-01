@@ -20,6 +20,7 @@ import { glide, DURATION, HERO_FROM, EASE } from '@/theme/motion';
 import { flameForDay, flameLayout } from '@/lib/streakCelebration';
 import { Confetti } from '@/components/shared/Confetti';
 import { PressBlock } from '@/components/shared/PressBlock';
+import { useArmed } from '@/lib/useArmed';
 import { StreakRays } from '@/components/gamification/StreakRays';
 import { FlameArt } from '@/components/gamification/FlameArt';
 import { Reveal } from '@/components/shared/Reveal';
@@ -38,6 +39,8 @@ export default function StreakRestored() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
+  // Controls fade in late; they take taps only once they can be seen.
+  const armed = useArmed(1110, reduce);
   const { width } = useWindowDimensions();
 
   const days = Math.max(1, parseInt(params.days ?? '1', 10) || 1);
@@ -109,7 +112,7 @@ export default function StreakRestored() {
           </Animated.View>
         </View>
 
-        <Animated.View entering={reduce ? undefined : FadeIn.delay(860).duration(440).easing(EASE.out)} style={styles.actions}>
+        <Animated.View entering={reduce ? undefined : FadeIn.delay(860).duration(440).easing(EASE.out)} style={styles.actions} {...armed}>
           <PressBlock
             emphasis="primary"
             onPress={close}

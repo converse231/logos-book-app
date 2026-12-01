@@ -112,7 +112,9 @@ export default function LevelUp() {
 
   const close = () => router.back();
 
-  const fillStyle = useAnimatedStyle(() => ({ width: `${fill.value * 100}%` }));
+  // scaleX from the left edge, not width: transform skips layout every frame, and a
+  // percentage string in an animated style is a Fabric precision-crash risk.
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: fill.value }] }));
   const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
   // The old number leaves upward as the new one rises into its place.
   const oldNumStyle = useAnimatedStyle(() => ({
@@ -177,6 +179,8 @@ export default function LevelUp() {
 
       <Animated.View
         entering={reduce ? undefined : FadeIn.delay(T.settled + 150)}
+        // Invisible until settled: a tap here before then falls through to skip.
+        pointerEvents={settled ? 'auto' : 'none'}
         style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}
       >
         {/* PressBlock rather than PrimaryButton only for the lilac fill — lilac is the
@@ -212,7 +216,7 @@ const styles = StyleSheet.create({
     width: '78%', maxWidth: 300, height: 14, marginTop: 10, borderRadius: RADIUS.full,
     borderWidth: BORDER_WIDTH, overflow: 'hidden',
   },
-  barFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: PALETTE.level },
+  barFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, transformOrigin: 'left', backgroundColor: PALETTE.level },
   barFlash: { ...StyleSheet.absoluteFill, backgroundColor: '#FFFFFF' },
   hero: { alignItems: 'center', justifyContent: 'center', marginTop: 14 },
   name: { fontFamily: FONTS.serifBold, fontSize: 40, lineHeight: 44, textAlign: 'center', marginTop: 6 },

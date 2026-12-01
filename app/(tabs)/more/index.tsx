@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import { useTour } from '@/components/tour/TourProvider';
@@ -9,7 +11,7 @@ import { PressRow } from '@/components/shared/PressRow';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, FONT_SIZE, BORDER_WIDTH, PALETTE, RADIUS, SPACING } from '@/theme/tokens';
+import { FONTS, FONT_SIZE, BORDER_WIDTH, RADIUS, SPACING } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { UserProfile } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
@@ -25,14 +27,15 @@ interface MenuItem {
   href?: Href;
   /** Rows that DO something rather than navigate somewhere. */
   action?: 'tour';
-  tint?: 'accent' | 'gold';
+  /** Gold marks a reward row (goal, jar); everything else is a neutral chip. */
+  tint?: 'gold';
 }
 
 const GROUPS: { title: string; items: MenuItem[] }[] = [
   {
     title: 'Your reading',
     items: [
-      { icon: 'bar-chart', label: 'Stats', sub: 'Heatmap, pace, lifetime totals', href: '/(tabs)/stats' as Href },
+      { icon: 'bar-chart', label: 'Stats', sub: 'Level, reading calendar, achievements', href: '/(tabs)/stats' as Href },
       { icon: 'flag', label: 'Reading goal', sub: 'Set your target for the year', href: '/(modals)/goal-edit' as Href, tint: 'gold' },
       { icon: 'bookmarks', label: 'To be read', sub: 'Books you own, not started yet', href: '/(tabs)/library/tbr' as Href },
       { icon: 'sparkles', label: 'Your jar', sub: 'Fireflies you have collected', href: '/jar' as Href, tint: 'gold' },
@@ -41,12 +44,11 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   {
     title: 'Account',
     items: [
-      { icon: 'person', label: 'Profile', sub: 'Achievements and identity', href: '/(tabs)/profile' as Href },
       { icon: 'settings', label: 'Settings', sub: 'Theme, notifications, privacy', href: '/(tabs)/profile/settings' as Href },
     ],
   },
   {
-    title: 'Feedback',
+    title: 'Help & feedback',
     items: [
       { icon: 'chatbubble-ellipses', label: 'Send feedback', sub: 'Bugs, ideas, or anything on your mind', href: '/(modals)/feedback?kind=feedback' as Href },
       { icon: 'compass', label: 'Take the tour', sub: 'A ten-second look at how Quire works', action: 'tour' },
@@ -68,6 +70,8 @@ export default function More() {
   const { start: startTour } = useTour();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
   useFocusEffect(
@@ -101,8 +105,8 @@ export default function More() {
 
   return (
     <ScreenBackground>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 28 }]}
+      <ScrollView {...fabScroll}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
       >
         <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">More</Text>
@@ -111,7 +115,7 @@ export default function More() {
         <Reveal index={0}>
           <Pressable onPress={() => router.push('/(tabs)/profile' as Href)} accessibilityRole="button" accessibilityLabel="Open profile">
             <Card padded glow style={styles.identity}>
-              <View style={[styles.avatar, { backgroundColor: t.accentMuted, borderColor: t.accent }]}>
+              <View style={[styles.avatar, { backgroundColor: t.accentMuted, borderColor: t.border }]}>
                 {profile?.avatarUrl ? (
                   <Image source={{ uri: profile.avatarUrl }} style={styles.avatarImg} contentFit="cover" />
                 ) : (
@@ -174,10 +178,11 @@ export default function More() {
                     <View
                       style={[
                         styles.iconChip,
-                        { backgroundColor: item.tint === 'gold' ? PALETTE.goldAlpha06 : t.accentMuted },
+                        // Neutral chips; gold only where the row is a reward (goal, jar).
+                        { backgroundColor: item.tint === 'gold' ? t.goldMuted : t.bgTer },
                       ]}
                     >
-                      <AppIcon name={item.icon} tint={item.tint === 'gold' ? 'gold' : 'accent'} size={19} color={item.tint === 'gold' ? t.gold : t.accent} />
+                      <AppIcon name={item.icon} tint={item.tint === 'gold' ? 'gold' : 'ink'} size={19} color={item.tint === 'gold' ? t.gold : t.text} />
                     </View>
                     <View style={styles.rowText}>
                       <Text style={[styles.rowLabel, { color: t.text }]}>{item.label}</Text>
@@ -200,12 +205,12 @@ export default function More() {
             accessibilityLabel="Sign out"
             style={({ pressed }) => [
               styles.signOut,
-              { backgroundColor: 'rgba(217,48,37,0.10)', borderColor: 'rgba(217,48,37,0.30)' },
+              { backgroundColor: t.bgSec, borderColor: t.border },
               pressed && { opacity: 0.7 },
             ]}
           >
-            <Ionicons name="log-out-outline" size={18} color={t.danger} />
-            <Text style={[styles.signOutText, { color: t.danger }]}>Sign out</Text>
+            <Ionicons name="log-out-outline" size={18} color={t.text} />
+            <Text style={[styles.signOutText, { color: t.text }]}>Sign out</Text>
           </Pressable>
         </Reveal>
       </ScrollView>
@@ -235,6 +240,6 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, gap: 2 },
   rowLabel: { fontFamily: FONTS.uiSemiBold, fontSize: FONT_SIZE.base },
   rowSub: { fontFamily: FONTS.uiRegular, fontSize: 13 },
-  signOut: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: RADIUS.md, borderWidth: 1, marginTop: 4 },
+  signOut: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, marginTop: 4 },
   signOutText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
 });

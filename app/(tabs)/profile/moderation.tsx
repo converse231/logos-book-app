@@ -6,7 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD } from '@/theme/tokens';
-import { CENTER_COLUMN } from '@/theme/layout';
+import { CENTER_COLUMN, useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { useApi } from '@/services/ApiContext';
 import type { ReviewReport } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
@@ -31,6 +32,8 @@ export default function Moderation() {
   const api = useApi();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
 
   const [reports, setReports] = useState<ReviewReport[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,8 +89,8 @@ export default function Moderation() {
       <View style={[styles.root, { paddingTop: insets.top + 6 }]}>
         <ScreenHeader title="Reported reviews" style={styles.header} />
 
-        <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 28 }]}
+        <ScrollView {...fabScroll}
+          contentContainerStyle={[styles.scroll, { paddingBottom: tabSpace }]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl

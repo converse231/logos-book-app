@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { StyleSheet, Text, View, Pressable } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text, View, Pressable } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -11,7 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, BORDER_WIDTH_THICK, SHADOW, RADIUS } from '@/theme/tokens';
+import { FONTS, BORDER_WIDTH_THICK, SHADOW, RADIUS, INK } from '@/theme/tokens';
 import { glide, DURATION } from '@/theme/motion';
 import { InsightType } from '@/services/types';
 
@@ -20,6 +20,9 @@ interface ReadingInsightCardProps {
   onShare: (id: string) => void;
   onSave: (id: string) => void;
   onAutoDismiss: () => void;
+  /** Distance from the screen bottom. Session-complete passes the height of its
+   *  actions so the card docks ABOVE Finish/Share instead of covering them. */
+  bottom?: number;
 }
 
 const CARD_H = 200;
@@ -40,12 +43,12 @@ const TYPE_COLOR: Record<InsightType, string> = {
 // Variable-reward reveal (blueprint 4A/6). Slides up from the bottom over the
 // celebration, lingers 6s, then auto-dismisses. Swipe up = save, swipe down =
 // dismiss early, tap Share = open composer. Accent border keyed to insight type.
-export function ReadingInsightCard({ insight, onShare, onSave, onAutoDismiss }: ReadingInsightCardProps) {
+export function ReadingInsightCard({ insight, onShare, onSave, onAutoDismiss, bottom = 24 }: ReadingInsightCardProps) {
   const t = useTheme();
   const reduceMotion = useReducedMotion();
   const accent = TYPE_COLOR[insight.type] ?? t.accent;
 
-  const translateY = useSharedValue(reduceMotion ? 0 : CARD_H + 40);
+  const translateY = useSharedValue(reduceMotion ? 0 : CARD_H + bottom + 40);
   const dismissed = useRef(false);
   const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -57,33 +60,56 @@ export function ReadingInsightCard({ insight, onShare, onSave, onAutoDismiss }: 
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       onSave(insight.id);
     }
-    translateY.value = withTiming(CARD_H + 60, { duration: 280 }, () => {
+    translateY.value = withTiming(CARD_H + bottom + 60, { duration: 280 }, () => {
       runOnJS(onAutoDismiss)();
     });
   };
 
+  // The 6s auto-dismiss pauses while a finger is on the card (it used to fire
+  // mid-drag and fight it) and is skipped entirely for screen-reader users, who
+  // get the text announced instead; 6s is not enough to reach and read it.
+  const screenReader = useRef(false);
+  const stopTimer = () => {
+    if (autoTimer.current) clearTimeout(autoTimer.current);
+    autoTimer.current = null;
+  };
+  const startTimer = () => {
+    stopTimer();
+    if (dismissed.current || screenReader.current) return;
+    autoTimer.current = setTimeout(() => dismiss(false), AUTO_MS);
+  };
+
   useEffect(() => {
     translateY.value = glide(0, DURATION.base);
-    autoTimer.current = setTimeout(() => dismiss(false), AUTO_MS);
-    return () => {
-      if (autoTimer.current) clearTimeout(autoTimer.current);
-    };
+    AccessibilityInfo.isScreenReaderEnabled().then((on) => {
+      screenReader.current = on;
+      if (on) AccessibilityInfo.announceForAccessibility(insight.text);
+      startTimer();
+    });
+    return stopTimer;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const pan = Gesture.Pan()
+    .onBegin(() => {
+      runOnJS(stopTimer)();
+    })
     .onUpdate((e) => {
       if (e.translationY < 0) translateY.value = e.translationY * 0.5; // resist upward
       else translateY.value = e.translationY;
     })
     .onEnd((e) => {
-      if (e.translationY < -50) {
+      // Distance OR a quick flick: a fast swipe shouldn't have to travel far.
+      if (e.translationY < -50 || e.velocityY < -500) {
         runOnJS(dismiss)(true); // swipe up → save
-      } else if (e.translationY > 60) {
+      } else if (e.translationY > 60 || e.velocityY > 500) {
         runOnJS(dismiss)(false); // swipe down → dismiss
       } else {
         translateY.value = glide(0, DURATION.base);
       }
+    })
+    .onFinalize(() => {
+      runOnJS(startTimer)(); // no-op once dismissed
     });
 
   const cardStyle = useAnimatedStyle(() => ({ transform: [{ translateY: translateY.value }] }));
@@ -93,6 +119,7 @@ export function ReadingInsightCard({ insight, onShare, onSave, onAutoDismiss }: 
       <Animated.View
         style={[
           styles.card,
+          { bottom },
           cardStyle,
           { backgroundColor: t.bgSec, borderColor: accent },
         ]}
@@ -118,7 +145,7 @@ export function ReadingInsightCard({ insight, onShare, onSave, onAutoDismiss }: 
             accessibilityLabel="Share this insight"
             style={[styles.shareBtn, { backgroundColor: accent, borderColor: t.border }]}
           >
-            <Ionicons name="share-outline" size={16} color="#FFFFFF" />
+            <Ionicons name="share-outline" size={16} color={INK} />
             <Text style={styles.shareText}>SHARE</Text>
           </Pressable>
         </View>
@@ -132,7 +159,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     right: 12,
-    bottom: 24,
     minHeight: CARD_H,
     borderRadius: RADIUS.md,
     borderWidth: BORDER_WIDTH_THICK,
@@ -151,5 +177,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 6,
     paddingHorizontal: 16, minHeight: 40, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK,
   },
-  shareText: { fontFamily: FONTS.uiBold, fontSize: 14, color: '#FFFFFF', letterSpacing: 0.5 },
+  // Ink on the reward fill (house rule): white on coral/gold was 2.4-2.8:1.
+  shareText: { fontFamily: FONTS.uiBold, fontSize: 14, color: INK, letterSpacing: 0.5 },
 });

@@ -6,7 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, BORDER_WIDTH, RADIUS } from '@/theme/tokens';
-import { coverGrid } from '@/theme/layout';
+import { coverGrid, useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { useApi } from '@/services/ApiContext';
 import { BookSearchResult } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
@@ -23,6 +24,8 @@ export default function Browse() {
   const router = useRouter();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
   const { title, q } = useLocalSearchParams<{ title?: string; q?: string }>();
   const { width } = useWindowDimensions();
   const { columns, cellWidth } = coverGrid(width, 3, 12);
@@ -94,14 +97,17 @@ export default function Browse() {
         <View style={styles.empty}>
           <Ionicons name="search-outline" size={28} color={t.textSec} />
           <Text style={[styles.emptyText, { color: t.textSec }]}>Nothing found here yet.</Text>
+          <Pressable onPress={() => router.back()} accessibilityRole="button" hitSlop={12} style={({ pressed }) => pressed && { opacity: 0.6 }}>
+            <Text style={[styles.emptyLink, { color: t.accentText }]}>Back to Discover</Text>
+          </Pressable>
         </View>
       ) : (
-        <FlatList
+        <FlatList {...fabScroll}
           data={books}
           key={String(columns)}
           numColumns={columns}
           keyExtractor={(item, i) => `${item.googleBooksId}-${i}`}
-          contentContainerStyle={[styles.gridContent, { paddingBottom: insets.bottom + 24 }]}
+          contentContainerStyle={[styles.gridContent, { paddingBottom: tabSpace }]}
           columnWrapperStyle={styles.gridRow}
           showsVerticalScrollIndicator={false}
           removeClippedSubviews
@@ -115,6 +121,7 @@ export default function Browse() {
             <Pressable onPress={() => openBook(item)} accessibilityRole="button" accessibilityLabel={`${item.title} by ${item.authors.join(', ')}`} style={({ pressed }) => [styles.cell, { width: cellWidth }, pressed && { opacity: 0.75 }]}>
               <BookCover url={item.coverUrl} title={item.title} width={cellWidth} />
               <Text style={[styles.bookTitle, { color: t.text }]} numberOfLines={2}>{item.title}</Text>
+              <Text style={[styles.bookAuthor, { color: t.textSec }]} numberOfLines={1}>{item.authors[0] ?? ''}</Text>
             </Pressable>
           )}
         />
@@ -131,6 +138,8 @@ const styles = StyleSheet.create({
   cell: { gap: 5 },
   more: { paddingVertical: 18 },
   bookTitle: { fontFamily: FONTS.uiSemiBold, fontSize: 12, lineHeight: 15 },
+  bookAuthor: { fontFamily: FONTS.uiRegular, fontSize: 11 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   emptyText: { fontFamily: FONTS.uiRegular, fontSize: 15 },
+  emptyLink: { fontFamily: FONTS.uiSemiBold, fontSize: 15, paddingVertical: 10 },
 });

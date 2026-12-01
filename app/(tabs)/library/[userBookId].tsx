@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
+  FadeIn,
   FadeInDown,
   useAnimatedStyle,
   useReducedMotion,
@@ -14,7 +15,8 @@ import { AppIcon, type IconTint } from '@/components/shared/AppIcon';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, NO_FONT_PAD, genreChip, RADIUS } from '@/theme/tokens';
-import { useContentWidth } from '@/theme/layout';
+import { useContentWidth, useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { glide, tapPulse, DURATION, EASE } from '@/theme/motion';
 import { useApi } from '@/services/ApiContext';
 import { ReadingStatus, Review, UserBook } from '@/services/types';
@@ -57,6 +59,8 @@ export default function BookDetail() {
   const router = useRouter();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
   const reduce = useReducedMotion();
   // Hero cover is sized off the centred reading column, so a tablet gets the
   // designed 210dp cover rather than a 460dp one.
@@ -284,8 +288,8 @@ export default function BookDetail() {
 
   return (
     <ScreenBackground>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 36 }]}
+      <ScrollView {...fabScroll}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Top bar */}
@@ -364,7 +368,7 @@ export default function BookDetail() {
         </Reveal>
 
         {/* Identity */}
-        <Reveal index={2}>
+        <View>
           <View style={styles.identity}>
             {meta.length > 0 ? (
               <View style={styles.metaRow}>
@@ -406,10 +410,10 @@ export default function BookDetail() {
               </Text>
             ) : null}
           </View>
-        </Reveal>
+        </View>
 
         {/* Chips: rating + genres */}
-        <Reveal index={3}>
+        <View>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -438,14 +442,14 @@ export default function BookDetail() {
               );
             })}
           </ScrollView>
-        </Reveal>
+        </View>
 
         {/* Your rating — quick, words-optional. A written review is a separate step.
             No card around it any more: a bordered box with the stars crammed left
             and a small link right left a dead gutter down the middle. Centred and
             full-width, the stars are the widest thing on the row and the button
             below actually reads as the next step. */}
-        <Reveal index={3}>
+        <View>
           <View style={styles.rateBlock}>
             <Text style={[styles.sectionLabel, { color: t.textSec }]}>YOUR RATING</Text>
             <StarRating value={myRating} onChange={rateBook} allowHalf size={34} />
@@ -468,7 +472,7 @@ export default function BookDetail() {
               <Text style={[styles.reviewBtnText, { color: t.text }]}>{myReview?.body ? 'EDIT REVIEW' : 'WRITE A REVIEW'}</Text>
             </PressBlock>
           </View>
-        </Reveal>
+        </View>
 
         {/* A 1★ or 5★ is a strong opinion, and the seconds right after giving it are
             the only ones where someone wants to explain it. Slides in rather than
@@ -494,7 +498,7 @@ export default function BookDetail() {
 
         {/* Loved it — surface more by the same author on a high rating. */}
         {myRating >= 4.5 && book.authors[0] && !ratingPrompt ? (
-          <Reveal index={3}>
+          <View>
             <PressRow
               onPress={() => router.push(`/author?name=${encodeURIComponent(book.authors[0])}` as Href)}
               accessibilityLabel={`See more books by ${book.authors[0]}`}
@@ -508,13 +512,13 @@ export default function BookDetail() {
               </Text>
               <Ionicons name="chevron-forward" size={16} color={t.accentText} />
             </PressRow>
-          </Reveal>
+          </View>
         ) : null}
 
         {/* Shelf status. Five pills across a phone gave every one of them about
             60dp and clipped "Finished" — so they wrap to a three-column grid, with
             maxWidth stopping the second row's two from stretching to double width. */}
-        <Reveal index={4}>
+        <View>
           <Text style={[styles.sectionLabel, styles.shelfLabel, { color: t.textSec }]}>SHELF</Text>
           <View style={styles.statusRow}>
             {STATUSES.map((s) => {
@@ -540,24 +544,24 @@ export default function BookDetail() {
               );
             })}
           </View>
-        </Reveal>
+        </View>
 
         {/* Progress */}
         {(status === 'reading' || status === 'dnf') && prog.max > 0 ? (
-          <Reveal index={5}>
+          <View>
             <View style={styles.progressBlock}>
-              <ProgressBar value={prog.pct} max={1} height={8} />
+              <ProgressBar value={prog.pct} max={1} height={8} animateOnMount={false} />
               <Text style={[styles.progressText, { color: t.textTer }]}>
                 {prog.isAudio
                   ? `${Math.round(prog.value)} of ${Math.round(prog.max)} min · ${Math.round(prog.pct * 100)}%`
                   : `Page ${prog.value} of ${prog.max} · ${Math.round(prog.pct * 100)}%`}
               </Text>
             </View>
-          </Reveal>
+          </View>
         ) : null}
 
         {/* Tabs */}
-        <Reveal index={6}>
+        <View>
           <View style={styles.tabs}>
             {(['about', 'reviews'] as Tab[]).map((key) => {
               const active = key === tab;
@@ -567,7 +571,7 @@ export default function BookDetail() {
                   onPress={() => setTab(key)}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
-                  style={[styles.tab, { borderBottomColor: active ? t.accent : 'transparent' }]}
+                  style={({ pressed }) => [styles.tab, { borderBottomColor: active ? t.accent : 'transparent' }, pressed && { opacity: 0.7 }]}
                 >
                   <Text style={[styles.tabText, { color: active ? t.text : t.textSec }]}>
                     {key === 'about' ? 'About' : `Reviews${ratingCount ? ` (${ratingCount})` : ''}`}
@@ -576,9 +580,12 @@ export default function BookDetail() {
               );
             })}
           </View>
-        </Reveal>
+        </View>
 
         {/* Tab content */}
+        {/* Keyed on the tab: a short crossfade instead of the body (and page
+            height) swapping in one frame. */}
+        <Animated.View key={tab} entering={reduce ? undefined : FadeIn.duration(180).easing(EASE.out)}>
         {tab === 'about' ? (
           <View style={styles.tabBody}>
             {blurb ? (
@@ -665,6 +672,7 @@ export default function BookDetail() {
             </Pressable>
           </View>
         )}
+        </Animated.View>
       </ScrollView>
 
       <FinishedDatePicker
@@ -854,12 +862,12 @@ function ReviewRow({
           {isMine ? 'Your review' : review.userName ?? 'Reader'}
         </Text>
         <Text style={[styles.reviewDate, { color: t.textTer }]}>{relativeDate(review.createdAt)}</Text>
-        <Pressable onPress={onShare} hitSlop={10} accessibilityRole="button" accessibilityLabel="Share this review">
+        <Pressable onPress={onShare} hitSlop={8} accessibilityRole="button" accessibilityLabel="Share this review" style={styles.reviewIcon}>
           <Ionicons name="share-social-outline" size={16} color={t.accentText} />
         </Pressable>
         {/* Reporting your own review would only hide it from yourself. */}
         {!isMine ? (
-          <Pressable onPress={onReport} hitSlop={10} accessibilityRole="button" accessibilityLabel="Report this review">
+          <Pressable onPress={onReport} hitSlop={8} accessibilityRole="button" accessibilityLabel="Report this review" style={[styles.reviewIcon, styles.reviewIconGap]}>
             <Ionicons name="flag-outline" size={16} color={t.textTer} />
           </Pressable>
         ) : null}
@@ -912,6 +920,10 @@ function relativeDate(iso: string): string {
 }
 
 const styles = StyleSheet.create({
+  // 28dp box + 8dp hitSlop = 44pt, and a gap so Share and Report (side by side
+  // next to the date) are not one fat-finger apart.
+  reviewIcon: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+  reviewIconGap: { marginLeft: 6 },
   content: { paddingHorizontal: 18, gap: 16 },
   errorTopBar: { paddingHorizontal: 18 },
   skelHero: { alignItems: 'center', paddingVertical: 8 },

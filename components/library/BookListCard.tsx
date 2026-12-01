@@ -28,9 +28,7 @@ function BookListCardImpl({ userBook, onPress }: BookListCardProps) {
       accessibilityLabel={`${book.title} by ${book.authors.join(', ')}`}
       style={({ pressed }) => [styles.row, { backgroundColor: t.bgSec, borderColor: t.border }, pressed && { opacity: 0.78 }]}
     >
-      <View style={[styles.coverFrame, { borderColor: t.border }]}>
-        <BookCover url={book.coverUrl} title={book.title} format={format} showFormatBadge width={48} />
-      </View>
+      <BookCover url={book.coverUrl} title={book.title} format={format} showFormatBadge width={48} />
       <View style={styles.info}>
         <Text style={[styles.title, { color: t.text }]} numberOfLines={1}>{book.title}</Text>
         <Text style={[styles.author, { color: t.textSec }]} numberOfLines={1}>{book.authors.join(', ')}</Text>
@@ -59,7 +57,6 @@ export const BookListCard = memo(BookListCardImpl);
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH },
-  coverFrame: { borderWidth: 1, borderRadius: RADIUS.md },
   info: { flex: 1, gap: 2 },
   title: { fontFamily: FONTS.uiBold, fontSize: 15, lineHeight: 19 },
   author: { fontFamily: FONTS.uiRegular, fontSize: 12 },

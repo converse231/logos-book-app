@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { FONTS, INK, PALETTE, RADIUS, BORDER_WIDTH_THICK, SHADOW } from '@/theme/tokens';
 import { useTourTarget } from '@/components/tour/TourProvider';
@@ -146,7 +147,9 @@ export function StreakHero({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={a11y}
-      style={styles.card}
+      // Presses 2px into its own shadow, like ChallengeCard: the biggest tap
+      // target on Home used to give no sign it had heard the finger.
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
       <Image source={spec.img} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
       {dark ? (
@@ -170,10 +173,17 @@ export function StreakHero({
               <Text style={[styles.label, { color: textColor, textShadowColor: shadowColor }]}>
                 {currentStreak === 1 ? 'DAY' : 'DAY STREAK'}
               </Text>
-              <Text style={[styles.msg, { color: textColor, textShadowColor: shadowColor }]}>{spec.msg}</Text>
+              <View style={styles.msgRow}>
+                <Text style={[styles.msg, { color: textColor, textShadowColor: shadowColor }]}>{spec.msg}</Text>
+                {/* It opens Stats; say so before the reader has to find out. */}
+                <Ionicons name="chevron-forward" size={15} color={textColor} style={styles.chev} />
+              </View>
             </>
           ) : (
-            <Text style={[styles.msgLead, { color: textColor, textShadowColor: shadowColor }]}>{spec.msg}</Text>
+            <View style={styles.msgRow}>
+              <Text style={[styles.msgLead, { color: textColor, textShadowColor: shadowColor }]}>{spec.msg}</Text>
+              <Ionicons name="chevron-forward" size={18} color={textColor} style={styles.chev} />
+            </View>
           )}
         </View>
       </View>
@@ -184,7 +194,9 @@ export function StreakHero({
 const styles = StyleSheet.create({
   card: {
     width: '100%',
-    aspectRatio: 1942 / 809,
+    // Shorter than the painting (2.4:1) so it stops out-weighing START READING,
+    // the screen's real primary action, and pushing it down. cover crops top/bottom.
+    aspectRatio: 2.9,
     borderRadius: RADIUS.card,
     borderWidth: BORDER_WIDTH_THICK,
     borderColor: INK,
@@ -192,6 +204,7 @@ const styles = StyleSheet.create({
     backgroundColor: PALETTE.paper,
     ...SHADOW.card,
   },
+  pressed: { transform: [{ translateX: 2 }, { translateY: 2 }], boxShadow: `2px 2px 0px ${INK}` },
   overlay: {
     ...StyleSheet.absoluteFill,
     alignItems: 'flex-end',
@@ -199,6 +212,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   textCol: { alignItems: 'flex-end', maxWidth: '60%' },
+  msgRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
+  chev: { opacity: 0.8, marginBottom: 1 },
   count: {
     fontFamily: FONTS.monoBold,
     fontSize: 52,

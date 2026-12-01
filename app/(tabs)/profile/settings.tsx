@@ -1,25 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import {
   ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleProp, StyleSheet, Switch,
   Text, TextInput, View, ViewStyle,
 } from 'react-native';
-import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { useFocusEffect, usePreventRemove, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import Animated, {
   Easing,
+  FadeIn,
+  FadeOut,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { EASE } from '@/theme/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { AppIcon, type IconTint } from '@/components/shared/AppIcon';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, RADIUS } from '@/theme/tokens';
+import { BORDER_WIDTH, FONTS, RADIUS } from '@/theme/tokens';
+import * as Application from 'expo-application';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { useApi } from '@/services/ApiContext';
 import { useAppStore } from '@/stores/appStore';
 import { NotificationSettings, ThemePref, UserProfile } from '@/services/types';
@@ -30,20 +37,26 @@ import { Card } from '@/components/shared/Card';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { Reveal } from '@/components/shared/Reveal';
 import { ScreenHeader } from '@/components/shared/ScreenHeader';
+import { Kicker } from '@/components/shared/Kicker';
 
 const THEME_OPTIONS: { key: ThemePref; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: 'dark', label: 'Dark', icon: 'moon-outline' },
   { key: 'light', label: 'Light', icon: 'sunny-outline' },
+  { key: 'dark', label: 'Dark', icon: 'moon-outline' },
   { key: 'system', label: 'System', icon: 'phone-portrait-outline' },
 ];
 
 // Settings (blueprint Section 3). Theme, display name/username, and notification
 // placeholder. Writing profile calls api.updateProfile; theme is local via appStore.
+const ROWS_IN = FadeIn.duration(200).easing(EASE.out);
+const ROWS_OUT = FadeOut.duration(140);
+
 export default function Settings() {
   const t = useTheme();
   const router = useRouter();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
   const reduce = useReducedMotion();
 
   const themePref = useAppStore((s) => s.theme);
@@ -55,6 +68,7 @@ export default function Settings() {
   const [bio, setBio] = useState('');
   const [notif, setNotif] = useState<NotificationSettings | null>(null);
   const [saving, setSaving] = useState(false);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -93,6 +107,14 @@ export default function Settings() {
     try {
       const updated = await api.updateProfile({ displayName: displayName.trim(), username: username.trim(), bio: bio.trim() || null });
       setProfile(updated);
+    } catch (e: any) {
+      console.warn('[settings] updateProfile failed', e);
+      const msg = String(e?.message ?? '');
+      if (e?.code === '23505' || (/duplicate|unique/i.test(msg) && /username/i.test(msg))) {
+        setUsernameError('That username is taken.');
+      } else {
+        Alert.alert("Couldn't save", 'Your changes were not saved. Check your connection and try again.');
+      }
     } finally {
       setSaving(false);
     }
@@ -183,22 +205,160 @@ export default function Settings() {
     );
   };
 
+  // Reminder hour: the screen updates on every tap, the server once the reader
+  // stops (600ms). 8 PM -> 7 AM used to be 11 taps AND 11 network writes. A write
+  // still pending when the screen goes away is sent then, not dropped.
+  const hourTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingHour = useRef<number | null>(null);
+  const savedHour = useRef<number | null>(null);
+  const flushHour = useCallback(() => {
+    if (hourTimer.current) clearTimeout(hourTimer.current);
+    hourTimer.current = null;
+    const h = pendingHour.current;
+    pendingHour.current = null;
+    if (h == null) return;
+    api.updateNotificationSettings({ dailyReminderHour: h }).then(
+      () => { savedHour.current = h; },
+      (e) => {
+        console.warn('[settings] reminder hour save failed', e);
+        const back = savedHour.current;
+        if (back != null) setNotif((n) => (n ? { ...n, dailyReminderHour: back } : n));
+      }
+    );
+  }, [api]);
+  useEffect(() => flushHour, [flushHour]);
+  const stepHour = (delta: number) => {
+    if (!notif) return;
+    if (savedHour.current == null) savedHour.current = notif.dailyReminderHour;
+    const h = (notif.dailyReminderHour + delta + 24) % 24;
+    setNotif({ ...notif, dailyReminderHour: h });
+    Haptics.selectionAsync();
+    pendingHour.current = h;
+    if (hourTimer.current) clearTimeout(hourTimer.current);
+    hourTimer.current = setTimeout(flushHour, 600);
+  };
+
   const dirty = profile && (
     displayName.trim() !== (profile.displayName ?? '') ||
     username.trim() !== (profile.username ?? '') ||
     bio.trim() !== (profile.bio ?? '')
   );
 
+  // Leaving with unsaved profile edits used to discard them silently ("Save
+  // changes" sits mid-page). usePreventRemove catches every way back (button,
+  // swipe, Android back) since Settings is pushed on the profile stack.
+  const [discarding, setDiscarding] = useState(false);
+  usePreventRemove(!!dirty && !discarding, ({ repeat }) => {
+    Alert.alert('Discard changes?', 'Your profile edits haven’t been saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          setDiscarding(true);
+          repeat();
+        },
+      },
+    ]);
+  });
+
   return (
     <ScreenBackground>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 28 }]}
+      <ScrollView {...fabScroll}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         <ScreenHeader title="Settings" style={styles.topBar} />
 
+        {/* Order: who you are, how it looks, what it tells you, the account. Profile
+            was third, under Notifications; Goal was a one-row section duplicating
+            More's "Reading goal" row, so it is gone from here. */}
+        <Reveal index={2}>
+          <SectionTitle label="Profile" t={t} />
+          <Card padded style={styles.profileInputs}>
+            {/* Profile photo */}
+            <Pressable
+              onPress={changeAvatar}
+              accessibilityRole="button"
+              accessibilityLabel="Change profile photo"
+              style={styles.avatarRow}
+            >
+              <View style={styles.avatarBox}>
+                <View style={[styles.avatar, { backgroundColor: t.accentMuted, borderColor: t.border }]}>
+                  {profile?.avatarUrl ? (
+                    <Image source={{ uri: profile.avatarUrl }} style={styles.avatarImg} contentFit="cover" />
+                  ) : (
+                    <AppIcon name="person" tint="accent" size={34} />
+                  )}
+                </View>
+                <View style={[styles.avatarBadge, { backgroundColor: t.accent, borderColor: t.border }]}>
+                  {uploadingAvatar ? (
+                    <ActivityIndicator size="small" color={t.onAccent} />
+                  ) : (
+                    <Ionicons name="camera" size={14} color={t.onAccent} />
+                  )}
+                </View>
+              </View>
+              <Text style={[styles.avatarHint, { color: t.accentText }]}>
+                {uploadingAvatar ? 'Uploading…' : 'Change photo'}
+              </Text>
+            </Pressable>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: t.textSec }]}>Display name</Text>
+              <TextInput
+                value={displayName}
+                onChangeText={setDisplayName}
+                placeholder="Your name"
+                placeholderTextColor={t.textTer}
+                style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bgTer }]}
+                maxLength={40}
+                returnKeyType="next"
+                accessibilityLabel="Display name"
+              />
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: t.textSec }]}>Username</Text>
+              <View style={[styles.input, styles.usernameRow, { borderColor: t.border, backgroundColor: t.bgTer }]}>
+                <Text style={[styles.atSign, { color: t.textSec }]}>@</Text>
+                <TextInput
+                  value={username}
+                  onChangeText={(v) => {
+                    setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+                    setUsernameError(null);
+                  }}
+                  placeholder="username"
+                  placeholderTextColor={t.textTer}
+                  style={[styles.usernameInput, { color: t.text }]}
+                  maxLength={30}
+                  autoCapitalize="none"
+                  returnKeyType="done"
+                  accessibilityLabel="Username"
+                />
+              </View>
+              {usernameError ? (
+                <Text style={[styles.fieldError, { color: t.danger }]} accessibilityLiveRegion="polite">{usernameError}</Text>
+              ) : null}
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: t.textSec }]}>Bio</Text>
+              <TextInput
+                value={bio}
+                onChangeText={setBio}
+                placeholder="A line about your reading life"
+                placeholderTextColor={t.textTer}
+                style={[styles.bioInput, { color: t.text, borderColor: t.border, backgroundColor: t.bgTer }]}
+                maxLength={160}
+                multiline
+                accessibilityLabel="Bio"
+              />
+              <Text style={[styles.bioCount, { color: t.textTer }]}>{bio.length}/160</Text>
+            </View>
+            {dirty ? <PrimaryButton label="Save changes" onPress={saveProfile} loading={saving} /> : null}
+          </Card>
+        </Reveal>
         <Reveal index={0}>
           <SectionTitle label="Appearance" t={t} />
           <Card padded={false}>
@@ -217,8 +377,10 @@ export default function Settings() {
               onToggle={(v) => patchNotif({ enabled: v })}
               t={t}
             />
+            {/* The per-type rows fade in (200ms) and out (140ms, faster) with the
+                master switch, instead of the card resizing in one frame. */}
             {notif?.enabled ? (
-              <>
+              <Animated.View entering={reduce ? undefined : ROWS_IN} exiting={reduce ? undefined : ROWS_OUT}>
                 <NotifRow
                   icon="alarm-outline"
                   title="Daily reminder"
@@ -228,11 +390,15 @@ export default function Settings() {
                   t={t}
                 />
                 {notif.dailyReminder ? (
-                  <View style={[styles.hourRow, { borderBottomColor: t.border }]}>
+                  <Animated.View
+                    entering={reduce ? undefined : ROWS_IN}
+                    exiting={reduce ? undefined : ROWS_OUT}
+                    style={[styles.hourRow, { borderBottomColor: t.border }]}
+                  >
                     <Text style={[styles.hourLabel, { color: t.textSec }]}>Reminder time</Text>
                     <View style={styles.hourStepper}>
                       <Pressable
-                        onPress={() => patchNotif({ dailyReminderHour: (notif.dailyReminderHour + 23) % 24 })}
+                        onPress={() => stepHour(-1)}
                         hitSlop={8}
                         accessibilityRole="button"
                         accessibilityLabel="Earlier"
@@ -242,7 +408,7 @@ export default function Settings() {
                       </Pressable>
                       <Text style={[styles.hourValue, { color: t.text }]}>{formatHour(notif.dailyReminderHour)}</Text>
                       <Pressable
-                        onPress={() => patchNotif({ dailyReminderHour: (notif.dailyReminderHour + 1) % 24 })}
+                        onPress={() => stepHour(1)}
                         hitSlop={8}
                         accessibilityRole="button"
                         accessibilityLabel="Later"
@@ -251,7 +417,7 @@ export default function Settings() {
                         <Ionicons name="add" size={18} color={t.text} />
                       </Pressable>
                     </View>
-                  </View>
+                  </Animated.View>
                 ) : null}
                 <NotifRow
                   icon="flame-outline"
@@ -291,107 +457,12 @@ export default function Settings() {
                   t={t}
                   last
                 />
-              </>
+              </Animated.View>
             ) : null}
           </Card>
         </Reveal>
 
-        <Reveal index={2}>
-          <SectionTitle label="Profile" t={t} />
-          <Card padded style={styles.profileInputs}>
-            {/* Profile photo */}
-            <Pressable
-              onPress={changeAvatar}
-              accessibilityRole="button"
-              accessibilityLabel="Change profile photo"
-              style={styles.avatarRow}
-            >
-              <View style={styles.avatarBox}>
-                <View style={[styles.avatar, { backgroundColor: t.accentMuted, borderColor: t.border }]}>
-                  {profile?.avatarUrl ? (
-                    <Image source={{ uri: profile.avatarUrl }} style={styles.avatarImg} contentFit="cover" />
-                  ) : (
-                    <AppIcon name="person" tint="accent" size={34} />
-                  )}
-                </View>
-                <View style={[styles.avatarBadge, { backgroundColor: t.accent, borderColor: t.border }]}>
-                  {uploadingAvatar ? (
-                    <ActivityIndicator size="small" color={t.onAccent} />
-                  ) : (
-                    <Ionicons name="camera" size={14} color={t.onAccent} />
-                  )}
-                </View>
-              </View>
-              <Text style={[styles.avatarHint, { color: t.accentText }]}>
-                {uploadingAvatar ? 'Uploading…' : 'Change photo'}
-              </Text>
-            </Pressable>
 
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: t.textSec }]}>Display name</Text>
-              <TextInput
-                value={displayName}
-                onChangeText={setDisplayName}
-                placeholder="Your name"
-                placeholderTextColor={t.textTer}
-                style={[styles.input, { color: t.text, borderBottomColor: t.border }]}
-                maxLength={40}
-                returnKeyType="next"
-                accessibilityLabel="Display name"
-              />
-            </View>
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: t.textSec }]}>Username</Text>
-              <View style={styles.usernameRow}>
-                <Text style={[styles.atSign, { color: t.textSec }]}>@</Text>
-                <TextInput
-                  value={username}
-                  onChangeText={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                  placeholder="username"
-                  placeholderTextColor={t.textTer}
-                  style={[styles.input, styles.usernameInput, { color: t.text, borderBottomColor: t.border }]}
-                  maxLength={30}
-                  autoCapitalize="none"
-                  returnKeyType="done"
-                  accessibilityLabel="Username"
-                />
-              </View>
-            </View>
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: t.textSec }]}>Bio</Text>
-              <TextInput
-                value={bio}
-                onChangeText={setBio}
-                placeholder="A line about your reading life"
-                placeholderTextColor={t.textTer}
-                style={[styles.bioInput, { color: t.text, borderColor: t.border, backgroundColor: t.bgTer }]}
-                maxLength={160}
-                multiline
-                accessibilityLabel="Bio"
-              />
-              <Text style={[styles.bioCount, { color: t.textTer }]}>{bio.length}/160</Text>
-            </View>
-            {dirty ? <PrimaryButton label="Save changes" onPress={saveProfile} loading={saving} /> : null}
-          </Card>
-        </Reveal>
-
-        <Reveal index={3}>
-          <SectionTitle label="Goal" t={t} />
-          <Card padded={false}>
-            <Pressable
-              onPress={() => router.push('/(modals)/goal-edit' as Href)}
-              accessibilityRole="button"
-              accessibilityLabel="Edit reading goal"
-              style={({ pressed }) => [styles.menuRow, { borderBottomWidth: 0 }, pressed && { opacity: 0.7 }]}
-            >
-              {/* The gold flag was drawn for the reading goal — gold owns goals and
-                  XP in this palette, so it belongs here more than the coral did. */}
-              <AppIcon name="flag" tint="gold" size={20} color={t.accentText} />
-              <Text style={[styles.menuLabel, { color: t.text }]}>Edit reading goal</Text>
-              <Ionicons name="chevron-forward" size={18} color={t.textTer} />
-            </Pressable>
-          </Card>
-        </Reveal>
 
         <Reveal index={4}>
           <SectionTitle label="Account" t={t} />
@@ -399,7 +470,10 @@ export default function Settings() {
             {profile?.email ? (
               <View style={[styles.menuRow, { borderBottomColor: t.border }]}>
                 <AppIcon name="mail" tint="muted" size={20} color={t.textSec} />
-                <Text style={[styles.menuLabel, { color: t.text }]} numberOfLines={1}>{profile.email}</Text>
+                <View style={styles.emailText}>
+                  <Kicker>Signed in as</Kicker>
+                  <Text style={[styles.menuLabel, { color: t.text }]} numberOfLines={1}>{profile.email}</Text>
+                </View>
               </View>
             ) : null}
             {/* Moderation queue. The link is hidden for everyone else, but RLS is
@@ -444,11 +518,21 @@ export default function Settings() {
               onPress={signOut}
               accessibilityRole="button"
               accessibilityLabel="Sign out"
-              style={({ pressed }) => [styles.menuRow, { borderBottomColor: t.border }, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [styles.menuRow, { borderBottomWidth: 0 }, pressed && { opacity: 0.7 }]}
             >
               <AppIcon name="log-out" tint="muted" size={20} color={t.text} />
               <Text style={[styles.menuLabel, { color: t.text }]}>Sign out</Text>
             </Pressable>
+          </Card>
+        </Reveal>
+
+        <Reveal index={5}>
+          <View style={styles.dangerGap} />
+          <SectionTitle label="Danger zone" t={t} />
+          <Card padded={false}>
+            <Text style={[styles.dangerNote, { color: t.textSec }]}>
+              Permanently deletes your account, shelf, sessions and reviews.
+            </Text>
             <Pressable
               onPress={deleteAccount}
               disabled={!!busy}
@@ -465,8 +549,8 @@ export default function Settings() {
           </Card>
         </Reveal>
 
-        <Reveal index={5}>
-          <Text style={[styles.version, { color: t.textTer }]}>Quire · Frontend build</Text>
+        <Reveal index={6}>
+          <Text style={[styles.version, { color: t.textTer }]}>{VERSION_LABEL}</Text>
         </Reveal>
       </ScrollView>
     </ScreenBackground>
@@ -474,8 +558,22 @@ export default function Settings() {
 }
 
 
+// The app's version from app.json (expo-constants), not expo-application:
+// in Expo Go the latter reports Expo Go's own version. The native build number
+// is only meaningful in a real build, so it's appended only there.
+const APP_VERSION = Constants.expoConfig?.version;
+const VERSION_LABEL = [
+  'Quire',
+  APP_VERSION,
+  Constants.executionEnvironment !== ExecutionEnvironment.StoreClient && Application.nativeBuildVersion
+    ? `(${Application.nativeBuildVersion})`
+    : null,
+]
+  .filter(Boolean)
+  .join(' ');
+
 function SectionTitle({ label, t }: { label: string; t: ReturnType<typeof useTheme> }) {
-  return <Text style={[styles.sectionTitle, { color: t.textSec }]}>{label.toUpperCase()}</Text>;
+  return <Kicker color={t.textSec} style={styles.sectionTitle}>{label}</Kicker>;
 }
 
 /**
@@ -509,7 +607,7 @@ function ThemeSegment({
   const pos = useSharedValue(index);
 
   useEffect(() => {
-    pos.value = reduce ? index : withTiming(index, { duration: 170, easing: Easing.out(Easing.cubic) });
+    pos.value = reduce ? index : withTiming(index, { duration: 170, easing: EASE.inOut }); // a thumb moving between options
   }, [index, reduce, pos]);
 
   const cell = width / THEME_OPTIONS.length;
@@ -615,6 +713,8 @@ function NotifRow({
       <Switch
         value={value}
         onValueChange={onToggle}
+        accessibilityLabel={title}
+        accessibilityHint={sub}
         trackColor={{ false: t.bgTer, true: t.accent }}
         thumbColor={t.text}
         ios_backgroundColor={t.bgTer}
@@ -634,7 +734,10 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 18, gap: 12 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   title: { fontFamily: FONTS.uiBold, fontSize: 18 },
-  sectionTitle: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1, marginTop: 14, marginBottom: 10, marginLeft: 4 },
+  sectionTitle: { marginTop: 14, marginBottom: 10, marginLeft: 4 },
+  dangerGap: { height: 20 },
+  dangerNote: { fontFamily: FONTS.uiRegular, fontSize: 13, paddingHorizontal: 16, paddingTop: 14 },
+  emailText: { flex: 1, gap: 2 },
 
   themePickerPad: { padding: 6 },
   // No `gap` here: the pill is positioned in thirds of the row's width, so a gap
@@ -659,7 +762,7 @@ const styles = StyleSheet.create({
   },
   hourLabel: { fontFamily: FONTS.uiMedium, fontSize: 14 },
   hourStepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  hourBtn: { width: 34, height: 34, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  hourBtn: { width: 34, height: 34, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   hourValue: { fontFamily: FONTS.mono, fontSize: 14, minWidth: 76, textAlign: 'center' },
 
   profileInputs: { gap: 18 },
@@ -671,15 +774,17 @@ const styles = StyleSheet.create({
   avatarHint: { fontFamily: FONTS.uiSemiBold, fontSize: 13 },
   inputGroup: { gap: 6 },
   inputLabel: { fontFamily: FONTS.uiMedium, fontSize: 12, letterSpacing: 0.3 },
-  usernameRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
-  atSign: { fontFamily: FONTS.uiSemiBold, fontSize: 17, paddingBottom: 8 },
+  // One field style for name, username and bio.
   input: {
-    fontFamily: FONTS.uiSemiBold, fontSize: 17, paddingBottom: 8, paddingTop: 2,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    fontFamily: FONTS.uiSemiBold, fontSize: 17, minHeight: 48, paddingHorizontal: 14,
+    borderWidth: BORDER_WIDTH, borderRadius: RADIUS.md,
   },
-  usernameInput: { flex: 1 },
+  usernameRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  atSign: { fontFamily: FONTS.uiSemiBold, fontSize: 17 },
+  usernameInput: { flex: 1, alignSelf: 'stretch', fontFamily: FONTS.uiSemiBold, fontSize: 17, padding: 0 },
+  fieldError: { fontFamily: FONTS.uiMedium, fontSize: 13 },
   bioInput: {
-    minHeight: 72, borderRadius: RADIUS.md, borderWidth: 1, padding: 12, marginTop: 4,
+    minHeight: 72, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, paddingHorizontal: 14, paddingVertical: 12, marginTop: 4,
     fontFamily: FONTS.uiMedium, fontSize: 15, textAlignVertical: 'top',
   },
   bioCount: { fontFamily: FONTS.mono, fontSize: 11, alignSelf: 'flex-end' },

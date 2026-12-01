@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useCallback } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import Animated, {
-  Easing,
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -13,7 +14,7 @@ import Animated, {
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { POUCH_COST } from '@/components/curio/curios';
-import { EASE } from '@/theme/motion';
+import { DURATION, EASE, glide } from '@/theme/motion';
 
 const ICON = require('@/assets/jar/jar-icon.webp');
 
@@ -29,65 +30,52 @@ interface Props {
  *
  * Two states, and they mean different things on purpose:
  *
- *   unseen > 0  — something arrived. A short shake every few seconds, which
- *                 stops for good once the jar has been opened.
- *   full        — the jar is at a pouch. A slow ambient glow that never stops,
- *                 because this is a standing invitation rather than news.
+ *   unseen > 0  — something arrived. Two slow leans each time Home comes into
+ *                 view, then still; the coral dot carries "new" after that.
+ *   full        — the jar is at a pouch. Just the coral dot (no glow): a
+ *                 standing state, not news. The label says which.
  *
- * A jar that shakes forever is nagging; one that glows forever is just warm.
+ * Both used to loop forever (a shake every 4.6s, a pulsing glow halo). Home is
+ * the most-opened screen, so a loop there is seen all day; once is enough to
+ * catch the eye, and the house style has no glow halos.
  */
 export function JarButton({ balance, unseen, onPress }: Props) {
   const reduce = useReducedMotion();
   const shake = useSharedValue(0);
-  const glow = useSharedValue(0);
   const press = useSharedValue(0);
 
   const full = balance >= POUCH_COST;
   const hasNew = unseen > 0;
 
-  useEffect(() => {
-    if (reduce || !hasNew) {
-      shake.value = 0;
-      return;
-    }
-    // One slow lean and back, then a long pause. The old decaying wobble read as
-    // a toy; a single unhurried tilt still says "something's in here".
-    shake.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 700, easing: EASE.breathe }),
-        withTiming(0, { duration: 900, easing: EASE.breathe }),
-        withDelay(3000, withTiming(0, { duration: 0 }))
-      ),
-      -1,
-      false
-    );
-  }, [hasNew, reduce, shake]);
-
-  useEffect(() => {
-    if (reduce || !full) {
-      glow.value = withTiming(0, { duration: 260 });
-      return;
-    }
-    glow.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0.35, { duration: 1300, easing: Easing.inOut(Easing.quad) })
-      ),
-      -1,
-      false
-    );
-  }, [full, reduce, glow]);
+  useFocusEffect(
+    useCallback(() => {
+      if (reduce || !hasNew) {
+        shake.value = 0;
+        return;
+      }
+      // One slow lean and back, twice, after a beat so it isn't lost in the
+      // screen's own arrival.
+      shake.value = withDelay(
+        600,
+        withRepeat(
+          withSequence(
+            withTiming(1, { duration: 700, easing: EASE.breathe }),
+            withTiming(0, { duration: 900, easing: EASE.breathe }),
+            withDelay(500, withTiming(0, { duration: 0 }))
+          ),
+          2,
+          false
+        )
+      );
+      return () => cancelAnimation(shake);
+    }, [hasNew, reduce, shake])
+  );
 
   const iconStyle = useAnimatedStyle(() => ({
     transform: [
       { rotate: `${shake.value * 5}deg` },
-      { scale: (1 + shake.value * 0.04) * (1 - press.value * 0.1) },
+      { scale: (1 + shake.value * 0.04) * (1 - press.value * 0.05) },
     ],
-  }));
-
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: glow.value * 0.85,
-    transform: [{ scale: 0.9 + glow.value * 0.25 }],
   }));
 
   return (
@@ -97,10 +85,10 @@ export function JarButton({ balance, unseen, onPress }: Props) {
         onPress();
       }}
       onPressIn={() => {
-        if (!reduce) press.value = withTiming(1, { duration: 70 });
+        if (!reduce) press.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
       }}
       onPressOut={() => {
-        if (!reduce) press.value = withTiming(0, { duration: 130 });
+        if (!reduce) press.value = glide(0, DURATION.release - 100);
       }}
       hitSlop={10}
       accessibilityRole="button"
@@ -113,11 +101,10 @@ export function JarButton({ balance, unseen, onPress }: Props) {
       }
       style={styles.wrap}
     >
-      <Animated.View style={[styles.glow, glowStyle]} pointerEvents="none" />
       <Animated.View style={iconStyle}>
         <Image source={ICON} style={styles.icon} contentFit="contain" transition={0} />
       </Animated.View>
-      {hasNew ? <View style={styles.dot} pointerEvents="none" /> : null}
+      {hasNew || full ? <View style={styles.dot} pointerEvents="none" /> : null}
     </Pressable>
   );
 }
@@ -125,18 +112,6 @@ export function JarButton({ balance, unseen, onPress }: Props) {
 const styles = StyleSheet.create({
   wrap: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
   icon: { width: 30, height: 41 },
-  glow: {
-    position: 'absolute',
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#FFD86B',
-    shadowColor: '#FFC94A',
-    shadowOpacity: 1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 0 },
-    opacity: 0,
-  },
   // A dot, not a count. The number is one tap away and a badge of "37" on a jar
   // invites reading it as a task list rather than a nice surprise.
   dot: {

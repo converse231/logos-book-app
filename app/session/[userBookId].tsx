@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   FadeIn,
   useAnimatedStyle,
+  useFrameCallback,
   useSharedValue,
   withTiming,
   useReducedMotion,
@@ -39,12 +40,11 @@ import { SessionControlBar } from '@/components/session/SessionControlBar';
 import { ReadingCarousel } from '@/components/session/ReadingCarousel';
 import { ProgressBar } from '@/components/shared/ProgressBar';
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
-import { EASE } from '@/theme/motion';
+import { DURATION, EASE } from '@/theme/motion';
 
 const FOCUS_DURATIONS = [10, 15, 25, 45, 60]; // minutes the reader can commit to in focus mode
 const DEFAULT_FOCUS_MIN = 15;
 const REVEAL_MS = 4000;
-const TICK_MS = 250;
 // A persisted session older than this is treated as abandoned (e.g. started, then
 // the app was killed and not reopened for half a day) and is discarded on launch
 // rather than resurrected — otherwise it would count all that time as reading.
@@ -92,7 +92,10 @@ export default function SessionTracker() {
   };
   const [focusMinutes, setFocusMinutes] = useState(DEFAULT_FOCUS_MIN); // committed focus length
   const [paused, setPaused] = useState(false);
-  const [elapsedWhole, setElapsedWhole] = useState(0); // whole seconds, drives the focus lock
+  // Focus mode's Finish lock. Flipped ONCE when the committed duration is up,
+  // instead of a whole-second counter that re-rendered the entire tracker every
+  // second just to redraw a countdown (now drawn on the UI thread by the bar).
+  const [focusUnlocked, setFocusUnlocked] = useState(false);
   // Correct the starting page (e.g. you read ahead without tracking). null = use
   // the book's stored currentPage. Reset whenever the picker selection changes.
   const [startOverride, setStartOverride] = useState<number | null>(null);
@@ -113,9 +116,24 @@ export default function SessionTracker() {
   const pausedAccumRef = useRef(0); // total ms spent in completed pauses
   const pauseStartRef = useRef<number | null>(null); // ms-epoch the current pause began, or null
 
-  // The only value the UI reads. Written from a 250ms interval (no re-render),
-  // formatted on the UI thread by SessionTimer via animatedProps.
+  // The only value the UI reads, formatted on the UI thread by SessionTimer via
+  // animatedProps. Computed every frame ON the UI thread from mirrors of the
+  // clock refs (syncClock), so each second lands on time and never stalls behind
+  // a busy JS thread. It used to be written from a 250ms JS setInterval, which
+  // put every tick up to 250ms late.
   const elapsedSec = useSharedValue(0);
+  const clockStart = useSharedValue(0);
+  const clockAccum = useSharedValue(0);
+  const clockPause = useSharedValue(-1); // -1 = running
+  const syncClock = useCallback(() => {
+    clockStart.value = startedAtRef.current;
+    clockAccum.value = pausedAccumRef.current;
+    clockPause.value = pauseStartRef.current ?? -1;
+  }, [clockStart, clockAccum, clockPause]);
+  const clock = useFrameCallback(() => {
+    const base = clockPause.value >= 0 ? clockPause.value : Date.now();
+    elapsedSec.value = Math.max(0, base - clockStart.value - clockAccum.value) / 1000;
+  }, false);
 
   const computeElapsedMs = useCallback(() => {
     const base = pauseStartRef.current ?? Date.now();
@@ -127,30 +145,29 @@ export default function SessionTracker() {
   // as long as that lock needs it — in a normal session it's 0, so the interval
   // never starts, which is what we want since nothing reads it there.
   const focusLockSec = focusMode ? focusMinutes * 60 : 0;
-  const wholeCap = focusLockSec;
 
   // --- drive the clock while running ---
   useEffect(() => {
     if (phase !== 'running') return;
-    const tick = () => {
-      elapsedSec.value = computeElapsedMs() / 1000;
-    };
-    tick(); // paint 0:00 immediately
-    const id = setInterval(tick, TICK_MS);
-    return () => clearInterval(id);
-  }, [phase, computeElapsedMs, elapsedSec]);
+    syncClock();
+    elapsedSec.value = computeElapsedMs() / 1000; // paint immediately
+    clock.setActive(true);
+    return () => clock.setActive(false);
+  }, [phase, computeElapsedMs, elapsedSec, syncClock, clock]);
 
-  // --- whole-second counter for the opening window (1s tick, only while it
-  //     matters). Drives the cancel affordance (first 60s) and the focus-mode
-  //     finish-lock (the chosen duration). Ticks only while actively reading (not
-  //     paused); stops once past the longer of the two windows. ---
+  // --- focus lock: one timer to the unlock moment, from the wall clock. Focus
+  //     mode can't pause, so the remaining time is fixed once running; a timer
+  //     delayed by backgrounding is caught by the foreground re-check below. ---
   useEffect(() => {
-    if (phase !== 'running' || elapsedWhole >= wholeCap) return;
-    const id = setInterval(() => {
-      if (!paused) setElapsedWhole((e) => e + 1);
-    }, 1000);
-    return () => clearInterval(id);
-  }, [phase, elapsedWhole, paused, wholeCap]);
+    if (phase !== 'running' || !focusMode || focusUnlocked) return;
+    const left = focusLockSec * 1000 - computeElapsedMs();
+    if (left <= 0) {
+      setFocusUnlocked(true);
+      return;
+    }
+    const id = setTimeout(() => setFocusUnlocked(true), left);
+    return () => clearTimeout(id);
+  }, [phase, focusMode, focusUnlocked, focusLockSec, computeElapsedMs]);
 
   // --- restore a session that survived a background process-kill ---------------
   // The running session lives in memory, so if the OS reclaims the app while it's
@@ -166,13 +183,14 @@ export default function SessionTracker() {
         startedAtRef.current = snap.startedAtMs;
         pausedAccumRef.current = snap.pausedAccumMs;
         pauseStartRef.current = snap.pauseStartMs;
+        syncClock();
         const ms = computeElapsedMs();
         elapsedSec.value = ms / 1000;
         const snapMinutes = snap.focusMinutes ?? DEFAULT_FOCUS_MIN;
         // Cap using the SNAPSHOT's own duration — state isn't updated yet in this
-        // closure, so `wholeCap` above would still be the default.
+        // closure, so `focusLockSec` above would still be the default.
         const snapCap = snap.focusMode ? snapMinutes * 60 : 0;
-        setElapsedWhole(Math.min(snapCap, Math.max(0, Math.floor(ms / 1000))));
+        setFocusUnlocked(snapCap > 0 && ms >= snapCap * 1000);
         setPaused(snap.paused);
         setFocusMode(snap.focusMode);
         setFocusMinutes(snapMinutes);
@@ -217,11 +235,11 @@ export default function SessionTracker() {
       if (state === 'active' && phase === 'running') {
         const ms = computeElapsedMs();
         elapsedSec.value = ms / 1000;
-        setElapsedWhole((e) => Math.max(e, Math.min(wholeCap, Math.floor(ms / 1000))));
+        if (focusLockSec > 0 && ms >= focusLockSec * 1000) setFocusUnlocked(true);
       }
     });
     return () => sub.remove();
-  }, [phase, computeElapsedMs, elapsedSec, wholeCap]);
+  }, [phase, computeElapsedMs, elapsedSec, focusLockSec]);
 
   // --- load the currently-reading shelf (does NOT start the session) ---
   // Refetches on focus so a book added via the "add to current reads" flow shows
@@ -272,12 +290,25 @@ export default function SessionTracker() {
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const revealDetails = useCallback(() => {
-    detailsOpacity.value = withTiming(1, { duration: 180 });
+    detailsOpacity.value = withTiming(1, { duration: DURATION.quick });
     if (hideTimer.current) clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => {
-      detailsOpacity.value = withTiming(0, { duration: 400 });
+      detailsOpacity.value = withTiming(0, { duration: DURATION.base });
     }, REVEAL_MS);
   }, [detailsOpacity]);
+
+  // Pausing is a state change the reader should SEE: show the details (and the
+  // PAUSED label in them) and hold them while paused, instead of leaving a frozen
+  // clock on an empty screen. Resuming restarts the usual auto-hide.
+  useEffect(() => {
+    if (phase !== 'running') return;
+    if (paused) {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+      detailsOpacity.value = withTiming(1, { duration: DURATION.quick });
+    } else {
+      revealDetails();
+    }
+  }, [paused, phase, detailsOpacity, revealDetails]);
 
   useEffect(() => {
     return () => {
@@ -319,7 +350,9 @@ export default function SessionTracker() {
     startedAtRef.current = Date.now();
     pausedAccumRef.current = 0;
     pauseStartRef.current = null;
+    syncClock();
     elapsedSec.value = 0;
+    setFocusUnlocked(false);
     startSession({
       userBookId: b.id,
       bookId: b.book.id,
@@ -362,11 +395,13 @@ export default function SessionTracker() {
         pausedAccumRef.current += Date.now() - pauseStartRef.current;
         pauseStartRef.current = null;
       }
+      syncClock();
       setPaused(false);
       nextPaused = false;
       updateReadingActivity({ paused: false });
     } else {
       pauseStartRef.current = Date.now();
+      syncClock();
       setPaused(true);
       nextPaused = true;
       updateReadingActivity({ paused: true });
@@ -659,8 +694,7 @@ export default function SessionTracker() {
   // Focus mode: Finish unlocks only after the committed duration (no pausing, so no
   // pause guard needed). Non-focus: the control bar surfaces Finish only in the
   // paused state (Strava-style), so it's always finishable — canStop is focus-only.
-  const canStop = focusMode ? elapsedWhole >= focusLockSec : true;
-  const stopUnlocksInSec = focusMode ? Math.max(0, focusLockSec - elapsedWhole) : 0;
+  const canStop = focusMode ? focusUnlocked : true;
 
   return (
     <Animated.View
@@ -705,7 +739,8 @@ export default function SessionTracker() {
         <SessionControlBar
           isPaused={paused}
           canStop={canStop}
-          stopUnlocksInSec={stopUnlocksInSec}
+          elapsedSec={elapsedSec}
+          lockSec={focusMode ? focusLockSec : 0}
           showPause={!focusMode}
           onEndEarly={endFocusEarly}
           onTogglePause={togglePause}

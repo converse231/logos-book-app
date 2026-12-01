@@ -8,6 +8,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
+import { DURATION, EASE, glide } from '@/theme/motion';
 
 interface PressRowProps {
   onPress: () => void;
@@ -55,7 +56,8 @@ export function PressRow({
     // interpolateColor rather than an opacity fade, so the row lights UP instead
     // of dimming down.
     backgroundColor: interpolateColor(p.value, [0, 1], tint ?? [t.bgSec, t.bgTer]),
-    transform: [{ scale: 1 - p.value * 0.015 }],
+    // Reduced motion keeps the tint (a colour change, not motion), drops the scale.
+    transform: [{ scale: reduce ? 1 : 1 - p.value * 0.015 }],
   }));
 
   return (
@@ -66,10 +68,10 @@ export function PressRow({
     <Animated.View style={[containerStyle, animStyle]}>
       <Pressable
         onPressIn={() => {
-          if (!reduce && !disabled) p.value = withTiming(1, { duration: 90 });
+          if (!disabled) p.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
         }}
         onPressOut={() => {
-          if (!reduce && !disabled) p.value = withTiming(0, { duration: 160 });
+          if (!disabled) p.value = glide(0, DURATION.release - 100);
         }}
         onPress={() => {
           if (disabled) return;

@@ -2,19 +2,21 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, FONT_SIZE, LINE_HEIGHT, BORDER_WIDTH, RADIUS, SPACING } from '@/theme/tokens';
+import { FONTS, FONT_SIZE, LINE_HEIGHT, BORDER_WIDTH, PALETTE, RADIUS, SPACING } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { Badge, HomeData, Review, StatsData, UserBook, UserProfile } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { Card } from '@/components/shared/Card';
 import { BookCover } from '@/components/shared/BookCover';
 import { LevelNameBadge } from '@/components/shared/LevelNameBadge';
-import { BadgeGrid } from '@/components/stats/BadgeGrid';
+import { BadgeGrid, explainBadge } from '@/components/stats/BadgeGrid';
 import { ReviewQuoteCard } from '@/components/home/ReviewQuoteCard';
 import { Skeleton } from '@/components/shared/Skeleton';
 import { ErrorState } from '@/components/shared/ErrorState';
@@ -23,7 +25,7 @@ import { Reveal } from '@/components/shared/Reveal';
 import { Kicker } from '@/components/shared/Kicker';
 import { SectionHeader } from '@/components/shared/SectionHeader';
 import { ScreenHeader, HEADER_BUTTON } from '@/components/shared/ScreenHeader';
-import { XpLevelCard } from '@/components/stats/XpLevelCard';
+import { ProgressBar } from '@/components/shared/ProgressBar';
 import { Scope, finishedBooks, topAuthor, topGenre, finishedChart } from '@/lib/profileStats';
 
 // Profile — identity: avatar, name, level, bio, XP, what you're reading, your
@@ -36,6 +38,8 @@ export default function Profile() {
   const router = useRouter();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [home, setHome] = useState<HomeData | null>(null);
@@ -96,7 +100,14 @@ export default function Profile() {
   }
 
   const initials = (profile.displayName ?? 'R').trim().charAt(0).toUpperCase();
-  const earnedBadges = stats.badges.filter((b): b is Badge => !!b.unlockedAt);
+  // Newest first, six at most: a long-time reader's full set belongs on Stats.
+  const earnedBadges = stats.badges
+    .filter((b): b is Badge => !!b.unlockedAt)
+    .sort((a, b) => (b.unlockedAt ?? '').localeCompare(a.unlockedAt ?? ''))
+    .slice(0, 6);
+  const xpSpan = Math.max(1, home.xpToNextLevel - home.prevLevelXp);
+  const xpInto = Math.max(0, profile.totalXp - home.prevLevelXp);
+  const xpLeft = Math.max(0, home.xpToNextLevel - profile.totalXp);
   // My written reviews, resolved to their shelf book for cover/title/nav.
   // ponytail: reviews for books removed from the shelf are dropped (no book to link).
   const bookById = new Map(userBooks.map((ub) => [ub.book.id, ub]));
@@ -107,8 +118,8 @@ export default function Profile() {
 
   return (
     <ScreenBackground>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 28 }]}
+      <ScrollView {...fabScroll}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
       >
         <ScreenHeader
@@ -142,19 +153,53 @@ export default function Profile() {
               <LevelNameBadge levelName={profile.levelName} context="home" />
             </View>
           </View>
+          {/* Bio attached to the identity it describes (it floated alone below). */}
+          {profile.bio ? <Text style={[styles.bio, { color: t.textSec }]}>{profile.bio}</Text> : null}
+          {/* Name, photo and bio are edited in Settings; say so here instead of
+              hiding it behind the gear. */}
+          <Pressable
+            onPress={() => router.push('/(tabs)/profile/settings' as Href)}
+            accessibilityRole="button"
+            accessibilityLabel="Edit profile"
+            style={({ pressed }) => [styles.editBtn, { borderColor: t.border, backgroundColor: t.bgSec }, pressed && { opacity: 0.7 }]}
+          >
+            <Ionicons name="create-outline" size={15} color={t.text} />
+            <Text style={[styles.editText, { color: t.text }]}>Edit profile</Text>
+          </Pressable>
         </Reveal>
-
-        {profile.bio ? (
-          <Reveal index={1}>
-            <Text style={[styles.bio, { color: t.textSec }]}>{profile.bio}</Text>
-          </Reveal>
-        ) : null}
 
         {/* Currently reading — shelf of in-progress books */}
         {currentlyReading.length > 0 ? (
           <Reveal index={1}>
             <View style={styles.block}>
               <Kicker style={styles.blockLabel}>Currently reading</Kicker>
+              {currentlyReading.length === 1 ? (
+                // One book: a full-width card, not a lone 84pt cover beside an
+                // empty two-thirds of a row.
+                <Pressable
+                  onPress={() => router.push(`/(tabs)/library/${currentlyReading[0].id}` as Href)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${currentlyReading[0].book.title}, currently reading`}
+                  style={({ pressed }) => [pressed && { opacity: 0.8 }]}
+                >
+                  <Card padded style={styles.oneBook}>
+                    <BookCover url={currentlyReading[0].book.coverUrl} title={currentlyReading[0].book.title} format={currentlyReading[0].format} showFormatBadge width={56} />
+                    <View style={styles.oneInfo}>
+                      <Text style={[styles.oneTitle, { color: t.text }]} numberOfLines={2}>{currentlyReading[0].book.title}</Text>
+                      <Text style={[styles.handle, { color: t.textSec }]} numberOfLines={1}>{currentlyReading[0].book.authors.join(', ')}</Text>
+                      {currentlyReading[0].book.pageCount ? (
+                        <View style={styles.oneProgress}>
+                          <ProgressBar value={currentlyReading[0].currentPage} max={currentlyReading[0].book.pageCount} height={6} animateOnMount={false} />
+                          <Text style={[styles.mono, { color: t.textTer }]}>
+                            page {currentlyReading[0].currentPage} of {currentlyReading[0].book.pageCount}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={t.textTer} />
+                  </Card>
+                </Pressable>
+              ) : (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.currentRow}>
                 {currentlyReading.map((ub) => (
                   <Pressable
@@ -169,48 +214,52 @@ export default function Profile() {
                   </Pressable>
                 ))}
               </ScrollView>
+              )}
             </View>
           </Reveal>
         ) : null}
 
-        {/* XP — the same card Stats leads with; the level name is already in the
-            identity row above, so it is left off here. */}
+        {/* XP, compact: the full card leads Stats, and the level name already sits
+            in the identity row, so here it is one tight card, not the biggest block. */}
         <Reveal index={2}>
-          <XpLevelCard
-            levelName={profile.levelName}
-            level={profile.level}
-            totalXp={profile.totalXp}
-            prevLevelXp={home.prevLevelXp}
-            xpToNextLevel={home.xpToNextLevel}
-            showLevelName={false}
-          />
+          <Card padded style={styles.xpCard}>
+            <View style={styles.xpTop}>
+              <Kicker>{`Level ${profile.level}`}</Kicker>
+              <Text style={[styles.mono, { color: t.text }]}>{profile.totalXp.toLocaleString()} XP</Text>
+            </View>
+            <ProgressBar value={xpInto} max={xpSpan} height={10} accent={PALETTE.gold} animateOnMount={false} />
+            <Text style={[styles.mono, { color: t.textSec }]}>
+              {xpLeft.toLocaleString()} XP to Level {profile.level + 1}
+            </Text>
+          </Card>
         </Reveal>
 
         {/* ── Scoped reading dashboard ─────────────────────────────────────── */}
         <Reveal index={3}>
-          <SectionHeader
-            title="Your reading"
-            right={
-              <View style={[styles.toggle, { borderColor: t.border, backgroundColor: t.bgSec }]}>
-                {(['year', 'all'] as Scope[]).map((s) => {
-                  const active = scope === s;
-                  return (
-                    <Pressable
-                      key={s}
-                      onPress={() => { Haptics.selectionAsync(); setScope(s); }}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      style={[styles.toggleBtn, active && { backgroundColor: t.accent }]}
-                    >
-                      <Text style={[styles.toggleText, { color: active ? t.onAccent : t.textSec }]}>
-                        {s === 'year' ? 'This year' : 'All time'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            }
-          />
+          <View style={styles.block}>
+            <SectionHeader title="Your reading" />
+            {/* Its own full-width row: 44pt segments (it was ~30pt, squeezed beside
+                the title), and the selected one is a muted chip, not a solid
+                coral block that read as the screen's primary button. */}
+            <View style={[styles.toggle, { borderColor: t.border, backgroundColor: t.bgSec }]}>
+              {(['year', 'all'] as Scope[]).map((s) => {
+                const active = scope === s;
+                return (
+                  <Pressable
+                    key={s}
+                    onPress={() => { Haptics.selectionAsync(); setScope(s); }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={[styles.toggleBtn, active && { backgroundColor: t.accentMuted }]}
+                  >
+                    <Text style={[styles.toggleText, { color: active ? t.accentText : t.textSec }]}>
+                      {s === 'year' ? 'This year' : 'All time'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </Reveal>
 
         {/* Most-read author + genre */}
@@ -245,9 +294,9 @@ export default function Profile() {
         {earnedBadges.length > 0 ? (
           <Reveal index={6}>
             <View style={styles.block}>
-              <SectionHeader title="Achievements" actionLabel="See all" onAction={() => router.push('/(tabs)/stats' as Href)} />
+              <SectionHeader title="Achievements" actionLabel="All badges" onAction={() => router.push('/(tabs)/stats' as Href)} />
               <Card padded>
-                <BadgeGrid badges={earnedBadges} />
+                <BadgeGrid badges={earnedBadges} hideEarned onPress={explainBadge} />
               </Card>
             </View>
           </Reveal>
@@ -323,12 +372,25 @@ const styles = StyleSheet.create({
   avatar: { width: 76, height: 76, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarImg: { width: '100%', height: '100%' },
   avatarText: { fontFamily: FONTS.uiBold, fontSize: 30 },
-  name: { fontFamily: FONTS.displayBold, fontSize: 26, lineHeight: 30 },
+  // Fraunces, like the name on Home: one identity, one face.
+  name: { fontFamily: FONTS.serif, fontSize: 30, lineHeight: 34 },
   handle: { fontFamily: FONTS.uiMedium, fontSize: FONT_SIZE.md },
-  bio: { fontFamily: FONTS.uiRegular, fontSize: FONT_SIZE.md, lineHeight: LINE_HEIGHT.md },
+  bio: { fontFamily: FONTS.uiRegular, fontSize: FONT_SIZE.md, lineHeight: LINE_HEIGHT.md, marginTop: SPACING[3] },
+  editBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, alignSelf: 'flex-start',
+    minHeight: 44, paddingHorizontal: 14, marginTop: SPACING[3], borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH,
+  },
+  editText: { fontFamily: FONTS.uiSemiBold, fontSize: 14 },
+  oneBook: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  oneInfo: { flex: 1, gap: 3 },
+  oneTitle: { fontFamily: FONTS.uiSemiBold, fontSize: 16, lineHeight: 21 },
+  oneProgress: { gap: 5, marginTop: 6 },
+  mono: { fontFamily: FONTS.mono, fontSize: 12, fontVariant: ['tabular-nums'] },
+  xpCard: { gap: 10 },
+  xpTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 
   toggle: { flexDirection: 'row', borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, overflow: 'hidden' },
-  toggleBtn: { paddingHorizontal: SPACING[3], paddingVertical: 7 },
+  toggleBtn: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   toggleText: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 0.5 },
 
   twoUp: { flexDirection: 'row', gap: SPACING[3] },

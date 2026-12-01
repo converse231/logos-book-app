@@ -3,9 +3,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS } from '@/theme/tokens';
-import { StreakState, UserBook } from '@/services/types';
+import { StreakState } from '@/services/types';
 import { Card } from '@/components/shared/Card';
-import { BookCover } from '@/components/shared/BookCover';
 import { PressBlock } from '@/components/shared/PressBlock';
 import { localDateString } from '@/stores/sessionStore';
 
@@ -29,13 +28,11 @@ export function ReadTodayCard({
   readDates,
   readToday,
   streak,
-  activeBook,
   onLog,
 }: {
   readDates: Set<string>;
   readToday: boolean;
   streak: StreakState;
-  activeBook: UserBook | null;
   onLog: () => void;
 }) {
   const t = useTheme();
@@ -65,8 +62,10 @@ export function ReadTodayCard({
     <Card padded>
       <View style={styles.row}>
         <View style={styles.left}>
-          <Text style={[styles.title, { color: t.text }]}>
-            {readToday ? 'Nice — logged for today' : 'Did you read today?'}
+          {/* Same small-caps label as CONTINUE READING above: sibling cards, one
+              title voice. (It was an 18pt question beside an 11pt label.) */}
+          <Text style={[styles.title, { color: t.textSec }]}>
+            {readToday ? 'LOGGED FOR TODAY' : 'DID YOU READ TODAY?'}
           </Text>
 
           <View style={styles.week}>
@@ -85,7 +84,7 @@ export function ReadTodayCard({
                         ? { backgroundColor: t.accent, borderColor: t.accent }
                         : held
                         ? { backgroundColor: 'transparent', borderColor: t.ember }
-                        : { backgroundColor: t.bgTer, borderColor: isToday ? t.accent : 'transparent' },
+                        : { backgroundColor: t.bgTer, borderColor: 'transparent' },
                     ]}
                     accessible
                     accessibilityLabel={
@@ -131,11 +130,6 @@ export function ReadTodayCard({
           </PressBlock>
         </View>
 
-        {activeBook ? (
-          <View style={[styles.coverFrame, { borderColor: t.border }]}>
-            <BookCover url={activeBook.book.coverUrl} title={activeBook.book.title} format={activeBook.format} width={64} />
-          </View>
-        ) : null}
       </View>
     </Card>
   );
@@ -144,14 +138,16 @@ export function ReadTodayCard({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   left: { flex: 1, gap: 12 },
-  title: { fontFamily: FONTS.displayBold, fontSize: 18, letterSpacing: -0.3 },
+  title: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1.2 },
   week: { flexDirection: 'row', justifyContent: 'space-between' },
   dayCol: { alignItems: 'center', gap: 4 },
-  dot: { width: 30, height: 30, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
+  // Round status markers, not rounded-square chips: the old chips (with a coral
+  // ring on today) read as buttons you could tap to log a day, and they aren't.
+  // Today is marked by the coral underline dot alone.
+  dot: { width: 30, height: 30, borderRadius: RADIUS.full, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   dayLetter: { fontFamily: FONTS.monoBold, fontSize: 12 },
   todayDot: { width: 4, height: 4, borderRadius: RADIUS.md, backgroundColor: 'transparent' },
   // Same block as PrimaryButton: 52 tall, thick ink border, lg radius.
   btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: RADIUS.lg, borderWidth: BORDER_WIDTH_THICK },
   btnText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 0.3 },
-  coverFrame: { borderWidth: BORDER_WIDTH, borderRadius: RADIUS.md },
 });

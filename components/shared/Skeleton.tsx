@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from '@/theme/ThemeContext';
 import { PALETTE, RADIUS } from '@/theme/tokens';
+import { EASE } from '@/theme/motion';
 
 interface SkeletonProps {
   width?: DimensionValue;
@@ -42,8 +43,8 @@ export function Skeleton({ width = '100%', height = 16, radius = RADIUS.sm, styl
     // A gentle breath (never fading so far out that the block disappears).
     opacity.value = withRepeat(
       withSequence(
-        withTiming(1, { duration: 750, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.62, { duration: 750, easing: Easing.inOut(Easing.ease) })
+        withTiming(1, { duration: 750, easing: EASE.breathe }),
+        withTiming(0.62, { duration: 750, easing: EASE.breathe })
       ),
       -1,
       false

@@ -14,6 +14,7 @@
 // never the device.
 
 import { useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // ponytail: one centred column for every screen — no two-pane (list + detail)
 // tablet layouts. That's the ceiling: an iPad shows one screen at a time, same as
@@ -95,3 +96,22 @@ export function coverGrid(
  */
 export const TAB_BAR_HEIGHT = 66;
 export const FAB_RISE = 16;
+
+/**
+ * The tab bar FLOATS (2026-11-30): a bordered card inset from the edges, with
+ * the screen scrolling underneath it. Its bottom edge tucks a little into the
+ * home-indicator inset (the indicator is a thin line, not a control), but never
+ * sits closer than 12dp to the screen edge on a phone without one.
+ */
+export const TAB_BAR_SIDE = 16;
+export const tabBarBottom = (insetBottom: number) => Math.max(insetBottom - 10, 12);
+
+/**
+ * Bottom padding a tab screen's scroller needs so its last item clears the
+ * floating bar. Every scroller and bottom-pinned element inside `(tabs)` must
+ * use this; `insets.bottom + n` was enough when the bar took its own space.
+ */
+export function useTabBarSpace(extra = 20): number {
+  const { bottom } = useSafeAreaInsets();
+  return tabBarBottom(bottom) + TAB_BAR_HEIGHT + extra;
+}

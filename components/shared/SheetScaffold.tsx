@@ -1,16 +1,20 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
-  SlideInDown,
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
+  useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS } from '@/theme/tokens';
 import { CENTER_COLUMN, useIsWideScreen } from '@/theme/layout';
 import { useKeyboardLift } from '@/components/shared/KeyboardLift';
-import { DURATION, EASE } from '@/theme/motion';
+import { DURATION, EASE, glide } from '@/theme/motion';
 
 interface SheetScaffoldProps {
   title: string;
@@ -42,6 +46,43 @@ export function SheetScaffold({ title, onClose, children, hideHeader = false, sc
   const reduce = useReducedMotion();
   const wide = useIsWideScreen();
 
+  // One value drives the sheet's position: in from below on mount, out the same
+  // way on close (faster than it came in), and 1:1 with the finger while the
+  // handle/header is dragged. The scrim fades with it. Closing used to leave via
+  // the route's fade, so the sheet dissolved in place instead of going back down,
+  // and the grab handle did nothing when grabbed.
+  const { height: screenH } = useWindowDimensions();
+  const sheetH = useRef(screenH);
+  const y = useSharedValue(reduce ? 0 : screenH);
+  const closing = useRef(false);
+  useEffect(() => {
+    if (!reduce) y.value = glide(0, DURATION.base);
+  }, [reduce, y]);
+
+  const close = () => {
+    if (closing.current) return;
+    closing.current = true;
+    if (reduce) return onClose();
+    y.value = withTiming(sheetH.current + insets.bottom, { duration: 220, easing: EASE.inOut }, (done) => {
+      if (done) runOnJS(onClose)();
+    });
+  };
+
+  const pan = Gesture.Pan()
+    .onUpdate((e) => {
+      // Down tracks the finger; up resists (friction, not a wall).
+      y.value = e.translationY > 0 ? e.translationY : e.translationY * 0.2;
+    })
+    .onEnd((e) => {
+      if (e.translationY > sheetH.current * 0.3 || e.velocityY > 500) runOnJS(close)();
+      else y.value = glide(0, DURATION.release);
+    });
+
+  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: Math.max(y.value, -40) }] }));
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: 1 - Math.min(1, Math.max(0, y.value) / Math.max(1, sheetH.current)),
+  }));
+
   // Lift the whole (flex-end) sheet by the keyboard height. Padding on the root
   // pushes the anchored sheet up without disturbing the full-screen scrim.
   const liftStyle = useKeyboardLift();
@@ -62,14 +103,18 @@ export function SheetScaffold({ title, onClose, children, hideHeader = false, sc
 
   return (
     <Animated.View style={[styles.root, liftStyle]}>
-      <Pressable
-        style={[StyleSheet.absoluteFill, { backgroundColor: t.scrim }]}
-        accessibilityRole="button"
-        accessibilityLabel="Close"
-        onPress={onClose}
-      />
+      <Animated.View style={[StyleSheet.absoluteFill, scrimStyle]}>
+        <Pressable
+          style={[StyleSheet.absoluteFill, { backgroundColor: t.scrim }]}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          onPress={close}
+        />
+      </Animated.View>
       <Animated.View
-        entering={reduce ? undefined : SlideInDown.duration(DURATION.base).easing(EASE.out)}
+        onLayout={(e) => {
+          sheetH.current = e.nativeEvent.layout.height;
+        }}
         style={[
           styles.sheet,
           { backgroundColor: t.bgSec, borderColor: t.border, paddingBottom: insets.bottom + 16 },
@@ -78,14 +123,18 @@ export function SheetScaffold({ title, onClose, children, hideHeader = false, sc
           // as a fully-bordered floating card — the safe-area inset moves from
           // padding to margin so the internal spacing stays as designed.
           wide && [styles.sheetWide, { paddingBottom: 16, marginBottom: insets.bottom + 20 }],
+          sheetStyle,
         ]}
       >
+        {/* The grab zone: handle + header drag the sheet down to dismiss. */}
+        <GestureDetector gesture={pan}>
+        <View>
         <View style={[styles.handle, { backgroundColor: t.bgTer }]} />
         {!hideHeader ? (
           <View style={styles.header}>
             <Text style={[styles.title, { color: t.text }]}>{title}</Text>
             <Pressable
-              onPress={onClose}
+              onPress={close}
               hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="Close"
@@ -95,6 +144,8 @@ export function SheetScaffold({ title, onClose, children, hideHeader = false, sc
             </Pressable>
           </View>
         ) : null}
+        </View>
+        </GestureDetector>
         {body}
         {footer ? <View style={styles.footer}>{footer}</View> : null}
       </Animated.View>

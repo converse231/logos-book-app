@@ -168,7 +168,7 @@ export default function CollectionScreen() {
   useEffect(() => {
     if (reduce) return;
     bob.value = withRepeat(
-      withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
+      withTiming(1, { duration: 2800, easing: EASE.breathe }),
       -1,
       true
     );
@@ -715,7 +715,7 @@ function ShelfItem({
   useEffect(() => {
     if (reduce || !look.pulse) return;
     pulse.value = withRepeat(
-      withTiming(1, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
+      withTiming(1, { duration: 2400, easing: EASE.breathe }),
       -1,
       true
     );

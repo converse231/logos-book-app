@@ -62,22 +62,21 @@ export function PrimaryButton({
   const showShadow = !isDisabled;
   const fg = isPrimary ? t.onAccent : t.text;
 
-  const moveStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: pressed.value * OFFSET },
-      { translateY: pressed.value * OFFSET },
-    ],
-  }));
-  const shadowStyle = useAnimatedStyle(() => ({ opacity: 1 - pressed.value }));
+  // Reduced motion: no movement, but the shadow still dims (see PressBlock).
+  const moveStyle = useAnimatedStyle(() => {
+    const d = reduceMotion ? 0 : pressed.value * OFFSET;
+    return { transform: [{ translateX: d }, { translateY: d }] };
+  });
+  const shadowStyle = useAnimatedStyle(() => ({ opacity: 1 - pressed.value * (reduceMotion ? 0.65 : 1) }));
 
   const onPressIn = () => {
-    if (!reduceMotion) pressed.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
+    pressed.value = withTiming(1, { duration: DURATION.press, easing: EASE.press });
   };
   const onPressOut = () => {
     // PrimaryButton IS the primary action, so it gets the long primary release —
     // matching PressBlock's emphasis="primary". Kept in sync by hand because this
     // component predates PressBlock and re-implements the mechanic.
-    if (!reduceMotion) pressed.value = glide(0, DURATION.release + 120);
+    pressed.value = reduceMotion ? withTiming(0, { duration: DURATION.quick }) : glide(0, DURATION.release + 120);
   };
   const handlePress = () => {
     if (isDisabled) return;

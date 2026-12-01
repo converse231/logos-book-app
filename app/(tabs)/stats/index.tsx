@@ -1,13 +1,15 @@
 import { useCallback, useState } from 'react';
-import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '@/theme/layout';
+import { useFabScroll } from '@/components/navigation/fabDock';
 import { Ionicons } from '@expo/vector-icons';
 import { AppIcon } from '@/components/shared/AppIcon';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, FONT_SIZE, LINE_HEIGHT, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, SPACING } from '@/theme/tokens';
+import { FONTS, FONT_SIZE, LINE_HEIGHT, BORDER_WIDTH, BORDER_WIDTH_THICK, PALETTE, RADIUS, SPACING } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
-import { HomeData, ReadingSession, StatsData, UserBook } from '@/services/types';
+import { Badge, HomeData, ReadingSession, StatsData, UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { PressBlock } from '@/components/shared/PressBlock';
 import { Q } from '@/components/shared/Q';
@@ -19,7 +21,7 @@ import { ErrorState } from '@/components/shared/ErrorState';
 import { XpLevelCard } from '@/components/stats/XpLevelCard';
 import { StreakCalendar } from '@/components/profile/StreakCalendar';
 import { coverByUserBook, coversByDate } from '@/lib/profileStats';
-import { BadgeGrid } from '@/components/stats/BadgeGrid';
+import { BadgeGrid, explainBadge } from '@/components/stats/BadgeGrid';
 import { AlmostThereBanner } from '@/components/gamification/AlmostThereBanner';
 import { RefreshingOverlay, HIDDEN_SPINNER } from '@/components/shared/RefreshingOverlay';
 import { Reveal } from '@/components/shared/Reveal';
@@ -27,6 +29,7 @@ import { Kicker } from '@/components/shared/Kicker';
 import { SectionHeader } from '@/components/shared/SectionHeader';
 import { SheetScaffold } from '@/components/shared/SheetScaffold';
 import { SessionRow } from '@/components/session/SessionRow';
+import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 import { openSessionDetail } from '@/lib/openSessionDetail';
 
 type Tile = { icon: keyof typeof Ionicons.glyphMap; value: string; label: string; color: string; tint: IconTint };
@@ -36,6 +39,8 @@ export default function Stats() {
   const api = useApi();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
+  const fabScroll = useFabScroll();
 
   const [home, setHome] = useState<HomeData | null>(null);
   const [stats, setStats] = useState<StatsData | null>(null);
@@ -94,8 +99,11 @@ export default function Stats() {
   const tiles: Tile[] = [
     { icon: 'flame', value: `${stats.currentStreak}`, label: 'Current streak', color: t.ember, tint: 'ember' },
     { icon: 'trophy', value: `${stats.longestStreak}`, label: 'Longest streak', color: t.gold, tint: 'gold' },
-    { icon: 'time', value: `${stats.lifetimeHours}h`, label: 'Time read', color: t.ember, tint: 'ember' },
-    { icon: 'speedometer', value: stats.avgPph != null ? `${stats.avgPph}` : '—', label: 'Avg pages/hr', color: t.level, tint: 'lilac' },
+    // Plain metrics get a neutral icon: ember is the streak's colour and lilac
+    // the level-up's, and "each reward type owns a colour" only holds if other
+    // tiles don't borrow them.
+    { icon: 'time', value: `${stats.lifetimeHours}h`, label: 'Time read', color: t.textSec, tint: 'muted' },
+    { icon: 'speedometer', value: stats.avgPph != null ? `${stats.avgPph}` : '—', label: 'Avg pages/hr', color: t.textSec, tint: 'muted' },
   ];
   const rows: Tile[][] = [];
   for (let i = 0; i < tiles.length; i += 2) rows.push(tiles.slice(i, i + 2));
@@ -123,14 +131,19 @@ export default function Stats() {
 
   return (
     <ScreenBackground>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 28 }]}
+      <ScrollView {...fabScroll}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 10, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} {...HIDDEN_SPINNER} />
         }
       >
-        <Text style={[styles.title, { color: t.text }]}>Stats</Text>
+        {/* Stats is off the tab bar (reached from More / Home / Profile), so it needs
+            its own way back. The big serif title stays beside it. */}
+        <View style={styles.titleRow}>
+          <HeaderIconButton onPress={() => router.back()} />
+          <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">Stats</Text>
+        </View>
 
         <Reveal index={0}>
           <XpLevelCard
@@ -182,11 +195,12 @@ export default function Stats() {
             </Reveal>
 
             <Reveal index={3}>
-              <Pressable
+              <PressBlock
                 onPress={() => router.push('/session/history' as Href)}
-                accessibilityRole="button"
+                haptic="light"
+                offset={4}
                 accessibilityLabel="Session history"
-                style={({ pressed }) => [styles.historyRow, { backgroundColor: t.bgSec, borderColor: t.border }, pressed && { opacity: 0.75 }]}
+                style={[styles.historyRow, { backgroundColor: t.bgSec, borderColor: t.border }]}
               >
                 <Ionicons name="time-outline" size={20} color={t.accentText} />
                 <View style={styles.historyText}>
@@ -196,7 +210,7 @@ export default function Stats() {
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={t.textTer} />
-              </Pressable>
+              </PressBlock>
             </Reveal>
           </>
         )}
@@ -208,6 +222,7 @@ export default function Stats() {
               progress={closest.progressValue / closest.unlockThreshold}
               icon={closest.iconName as keyof typeof Ionicons.glyphMap}
               color={t.gold}
+              barColor={PALETTE.gold}
               tint="gold"
             />
           </Reveal>
@@ -220,7 +235,7 @@ export default function Stats() {
               right={<Text style={[styles.sectionMeta, { color: t.textSec }]}>{unlocked}/{stats.badges.length} earned</Text>}
             />
             <Card padded>
-              <BadgeGrid badges={stats.badges} />
+              <BadgeGrid badges={stats.badges} onPress={explainBadge} />
             </Card>
           </View>
         </Reveal>
@@ -272,6 +287,7 @@ function DaySessionsSheet({
   );
 }
 
+
 // 'YYYY-MM-DD' → "Thursday, Oct 3" (local, no timezone shift).
 function longDayLabel(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -287,16 +303,16 @@ function EmptyStats({ t, onStart }: { t: ReturnType<typeof useTheme>; onStart: (
       <Q expression="looking-up" size={132} sparkle />
       <Text style={[styles.emptyTitle, { color: t.text }]}>No reading sessions yet</Text>
       <Text style={[styles.emptyBody, { color: t.textSec }]}>
-        Track your first session to unlock pages read, your reading streak, pace, and the heatmap.
+        Track your first session to unlock pages read, your reading streak, pace, and your reading calendar.
       </Text>
       <PressBlock
         onPress={onStart}
-        accessibilityLabel="Start your first session"
+        accessibilityLabel="Pick a book in your library"
         containerStyle={styles.emptyCtaWrap}
         style={[styles.emptyCta, { backgroundColor: t.accent, borderColor: t.border }]}
       >
-        <Ionicons name="play" size={18} color={t.onAccent} />
-        <Text style={[styles.emptyCtaText, { color: t.onAccent }]}>Start reading</Text>
+        <Ionicons name="library-outline" size={18} color={t.onAccent} />
+        <Text style={[styles.emptyCtaText, { color: t.onAccent }]}>Pick a book</Text>
       </PressBlock>
     </View>
   );
@@ -327,6 +343,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 18, gap: SPACING[4] },
   // ponytail: 38 is the shared tab-root title size (Library, Stats, Discover, More); no token step for it.
   title: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 40 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING[3] },
   bento: { gap: SPACING[3] },
   statRow: { flexDirection: 'row', gap: SPACING[3] },
   hero: { gap: SPACING[1] },
