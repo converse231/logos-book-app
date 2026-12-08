@@ -122,6 +122,12 @@ export default function RootLayout() {
                   left on deliberately: nothing has been saved yet, so retreating is
                   always safe. */}
               <Stack.Screen name="session/review" options={{ animation: 'slide_from_right' }} />
+              {/* The EPUB reader, above the tabs like the tracker. No swipe-back:
+                  page turns are horizontal swipes, and the left edge is a page. */}
+              <Stack.Screen
+                name="reader/[userBookId]"
+                options={{ animation: 'slide_from_bottom', gestureEnabled: false }}
+              />
               {/* Book preview opened from search sits OVER the search sheet, so going
                   back returns to your results. That was always the behaviour, but only
                   by accident: a route pushed after a modal inherits presentation

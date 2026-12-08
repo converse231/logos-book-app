@@ -17,28 +17,31 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 import * as MediaLibrary from 'expo-media-library';
 import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { CENTER_COLUMN_FILL } from '@/theme/layout';
+import { DURATION, EASE } from '@/theme/motion';
 import { CardTextColor } from '@/services/cardColors';
 import { CardColorPicker, PreviewChecker } from '@/components/shared/CardColorPicker';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, NO_FONT_PAD, RADIUS } from '@/theme/tokens';
+import { FONTS, NO_FONT_PAD, RADIUS, BORDER_WIDTH } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { useSessionStore } from '@/stores/sessionStore';
-import { CardVariant } from '@/services/types';
-import { ShareCardCanvas, CardStats, CardLayout } from '@/components/shared/ShareCardCanvas';
+import { ShareCardCanvas, CardStats } from '@/components/shared/ShareCardCanvas';
+import { BookArt, CardLayout, buildWeek, fmtMinutes, layoutsFor, readName, shortDate, type WeekDay } from '@/lib/shareCard';
+import { isStreakTier } from '@/lib/streakCelebration';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 
-type Mode = 'transparent' | 'dark';
 type SaveStatus = 'idle' | 'working' | 'saved' | 'denied' | 'error';
 
 const CAPTURE_WIDTH = 1080; // off-screen render width → crisp 1080×1350 export
 const CARD_RATIO = 1.25;    // 4:5 — keep in sync with ShareCardCanvas
 
-// Share composer (blueprint Section 10/15). Two outputs from one canvas:
-//   • Overlay — a transparent, text-only PNG meant to be dropped over the user's
-//     own story/photo.
-//   • Card — the full dark card with the cover.
+// Share composer (blueprint Section 10/15). Every card is a transparent PNG, a
+// sticker for the reader's own story the way Strava's stat overlays are. The
+// carousel only offers layouts the data can fill (lib/shareCard layoutsFor), and a
+// personal best or streak milestone goes first.
 // "Save to Photos" rasterises an off-screen 1080×1350 copy via react-native-view-shot
 // and writes it to the library with expo-media-library (both require a dev build —
 // not available in Expo Go).
@@ -58,6 +61,9 @@ export default function ShareCard() {
     // Book-report mode, opened from a finished book's reading report. Leads with
     // the days it took rather than a single session.
     report?: string; days?: string; sessionCount?: string; pace?: string; bookPages?: string;
+    // Re-share extras from session history: where the read sat in the book, who
+    // wrote it, when it ended, and whether it was a personal best.
+    author?: string; startPage?: string; endPage?: string; pageCount?: string; endedAt?: string; pb?: string;
   }>();
   const isReport = params.report === '1';
   const reshare = params.pages !== undefined;
@@ -66,10 +72,12 @@ export default function ShareCard() {
   // falls back to the progress mark when there's no title.
   const streakDays = params.streak ? Number(params.streak) : null;
   const [levelName, setLevelName] = useState('Reader');
-  const mode: Mode = 'transparent'; // overlay only — the dark "Card" option was removed
-  const [layout, setLayout] = useState<CardLayout>('feature');
-  const [variant] = useState<CardVariant>('session');
+  const [layout, setLayout] = useState<CardLayout | null>(null);
+  const [bookArt, setBookArt] = useState<BookArt | null>(null);
   const [textColor, setTextColor] = useState<CardTextColor>('white');
+  const [week, setWeek] = useState<WeekDay[] | null>(null);
+  // The moment the card describes: a live session just ended, so "now".
+  const [now] = useState(() => new Date());
   const [status, setStatus] = useState<SaveStatus>('idle');
 
   // Off-screen, full-resolution target that the capture reads from.
@@ -80,13 +88,20 @@ export default function ShareCard() {
   useEffect(() => {
     let alive = true;
     api.getProfile().then((p) => alive && setLevelName(p.levelName)).catch(() => {});
+    // This week's minutes, for the week bars and the streak card's dots. Only for
+    // a session just read or a streak share: a re-share is about another week.
+    if (!reshare && !isReport) {
+      api.getStats()
+        .then((st) => alive && setWeek(buildWeek(st.heatmapDays, new Date())))
+        .catch((e) => console.warn('[share-card] week stats failed', e));
+    }
     return () => { alive = false; };
-  }, [api]);
+  }, [api, reshare, isReport]);
 
   // reset transient feedback when the user changes the design
   useEffect(() => {
     setStatus('idle');
-  }, [layout, variant, textColor]);
+  }, [layout, textColor, bookArt]);
 
   // Report mode carries everything it needs in params, so it must be listed
   // here too — without it the screen fell through to "Nothing to share yet"
@@ -115,18 +130,40 @@ export default function ShareCard() {
     ? Number(params.pph)
     : (result?.pph ?? Math.round((pages / ((result?.durationSeconds ?? 3600) / 3600)) * 10) / 10);
   const bookTitle = isReport || reshare ? params.title : active?.bookTitle;
+  const bookAuthor = isReport || reshare ? (params.author || null) : (active?.author ?? null);
   const bookCoverUrl = isReport || reshare ? (params.cover || null) : (active?.coverUrl ?? null);
   const bookFormat = (isReport || reshare ? params.format : active?.format) as CardStats['format'];
+  const isAudio = bookFormat === 'audiobook';
 
-  // Book position — drives the shape of the progress mark on the no-cover cards.
-  // Only a live paged session knows it; re-shares and audiobooks don't carry it,
-  // and the mark then draws a neutral open book.
-  // `active` is whatever session is live right now, which in report mode is a
-  // DIFFERENT book to the one being shared — so report mode takes none of it and
-  // the canvas draws its neutral mark instead.
-  const bookPageCount = reshare || isReport ? null : (active?.pageCount ?? null);
-  const bookStartPage = reshare || isReport || active?.startPage == null ? null : active.startPage;
-  const bookEndPage = bookStartPage != null ? bookStartPage + pages : null;
+  // Where the read sat in the book: drives the page route, the progress ring and
+  // the shape of the book mark. A live paged session knows it; a re-share carries
+  // it from history. Report mode takes none of `active`, which is whatever session
+  // is live right now — a DIFFERENT book.
+  const numOrNull = (v?: string) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const bookPageCount = isReport || isAudio ? null : reshare ? numOrNull(params.pageCount) : (active?.pageCount ?? null);
+  const bookStartPage = isReport || isAudio ? null : reshare ? numOrNull(params.startPage) : (active?.startPage ?? null);
+  const bookEndPage = bookStartPage == null ? null : reshare ? numOrNull(params.endPage) : bookStartPage + pages;
+  const hasRange = !!bookPageCount && bookStartPage != null && bookEndPage != null && bookEndPage > bookStartPage;
+
+  const streak = reshare || isReport ? null : streakDays ?? (result?.streak.current || null);
+  const isPersonalBest = reshare ? params.pb === '1' : !!result?.isPersonalBest && !isAudio;
+  const streakMilestone = !reshare && !!result?.streak.incremented && isStreakTier(result.streak.current);
+
+  // When it happened: a live read just ended; a re-share carries its end time.
+  const endedAt = reshare ? (params.endedAt ? new Date(params.endedAt) : null) : now;
+  const validEnd = endedAt && !Number.isNaN(endedAt.getTime()) ? endedAt : null;
+  const when = isReport
+    ? { readName: null, date: null }
+    : streakDays != null
+    ? { readName: null, date: shortDate(now) }
+    : { readName: validEnd ? readName(validEnd) : null, date: validEnd ? shortDate(validEnd) : null };
+
+  // A live session that ended moments ago may not be in the cached stats yet,
+  // so today's bar is at least this session.
+  const weekDays = week && !reshare && streakDays == null
+    ? week.map((d) => (d.today ? { ...d, minutes: Math.max(d.minutes, minutes) } : d))
+    : week;
+  const hasWeek = !!weekDays?.some((d) => d.minutes > 0);
 
   const num = (v?: string) => (v && Number(v) > 0 ? Number(v).toLocaleString() : null);
   const streakSub = [
@@ -134,10 +171,8 @@ export default function ShareCard() {
     num(params.booksTotal) ? { label: 'books', value: num(params.booksTotal)! } : null,
   ].filter(Boolean) as CardStats['sub'];
 
-  // TWO, never three. The canvas lays the sub-stats and the wordmark out on one
-  // row, so a third pushes into the wordmark, and the vertical "Stats" layout
-  // overflows the fixed 4:5 card. Time plus pace tells the story of a finished
-  // book; an audiobook has no pace, so it shows sessions instead.
+  // TWO, never three (see CardStats.sub). Time plus pace tells the story of a
+  // finished book; an audiobook has no pace, so it shows sessions instead.
   const reportSub = [
     { label: 'minutes', value: params.minutes ?? '0' },
     params.pace
@@ -145,31 +180,65 @@ export default function ShareCard() {
       : { label: 'sessions', value: params.sessionCount ?? '0' },
   ] as CardStats['sub'];
 
+  const pace = String(Math.round(pph || 0));
+  const fourth = streak
+    ? { label: 'Streak', value: String(streak), unit: 'd' }
+    : hasRange
+    ? { label: 'Through', value: String(Math.round((bookEndPage! / bookPageCount!) * 100)), unit: '%' }
+    : null;
+  const grid: NonNullable<CardStats['grid']> = isReport
+    ? [
+        { label: 'Days', value: params.days || '—' },
+        { label: 'Time', value: fmtMinutes(Number(params.minutes ?? 0)) },
+        params.pace ? { label: 'Pace', value: params.pace, unit: ' p/h' } : { label: 'Sessions', value: params.sessionCount ?? '0' },
+        ...(num(params.bookPages) ? [{ label: 'Pages', value: num(params.bookPages)! }] : []),
+      ]
+    : isAudio
+    ? [
+        { label: 'Listened', value: fmtMinutes(minutes) },
+        ...(streak ? [{ label: 'Streak', value: String(streak), unit: 'd' }] : []),
+      ]
+    : [
+        { label: 'Pages', value: String(pages) },
+        { label: 'Time', value: fmtMinutes(minutes) },
+        { label: 'Pace', value: pace, unit: ' p/h' },
+        ...(fourth ? [fourth] : []),
+      ];
+
+  const shared = { bookTitle, bookAuthor, bookCoverUrl, format: bookFormat, grid, streak, week: weekDays, ...when };
   const stats: CardStats = isReport
     ? {
+        ...shared,
         headline: params.days || '—',
         headlineUnit: params.days === '1' ? 'day to finish' : 'days to finish',
         sub: reportSub,
-        bookTitle,
-        bookCoverUrl,
-        format: bookFormat,
       }
     : streakDays != null
     ? {
+        ...shared,
+        bookTitle: undefined,
+        bookAuthor: null,
         headline: String(streakDays),
         headlineUnit: streakDays === 1 ? 'day read' : 'day streak',
         sub: streakSub,
       }
+    : isAudio
+    ? {
+        // An audiobook has no pages, so it leads with the minutes. It used to put
+        // "0 pages read" on the card.
+        ...shared,
+        headline: String(minutes),
+        headlineUnit: 'minutes listened',
+        sub: streak ? [{ label: 'day streak', value: String(streak) }] : [],
+      }
     : {
+        ...shared,
         headline: String(pages),
         headlineUnit: pages === 1 ? 'page read' : 'pages read',
         sub: [
           { label: 'minutes', value: String(minutes) },
-          { label: 'pages/hr', value: String(pph) },
+          { label: 'pages/hr', value: pace },
         ],
-        bookTitle,
-        bookCoverUrl,
-        format: bookFormat,
         pageCount: bookPageCount,
         startPage: bookStartPage,
         endPage: bookEndPage,
@@ -177,19 +246,24 @@ export default function ShareCard() {
 
   // The style carousel — one page per card style. Swiping the preview left/right
   // picks the style (a 4-up segmented control couldn't fit its labels on Android).
-  const LAYOUTS: { key: CardLayout; label: string }[] = [
-    { key: 'feature', label: 'Feature' },
-    { key: 'emblem', label: 'Feature · No cover' },
-    { key: 'stats', label: 'Stats' },
-    { key: 'statsEmblem', label: 'Stats · No cover' },
-  ];
-  const idx = Math.max(0, LAYOUTS.findIndex((l) => l.key === layout));
+  const LAYOUTS = layoutsFor({
+    mode: isReport ? 'report' : streakDays != null ? 'streak' : 'session',
+    hasRange,
+    streak,
+    streakMilestone,
+    isPersonalBest,
+    hasWeek,
+  }).map((key) => ({ key, label: LAYOUT_LABEL[key] }));
+  const current = layout && LAYOUTS.some((l) => l.key === layout) ? layout : LAYOUTS[0].key;
+  const idx = Math.max(0, LAYOUTS.findIndex((l) => l.key === current));
+  const art: BookArt = bookArt ?? (bookCoverUrl ? 'cover' : 'mark');
+  const usesArt = (current === 'feature' || current === 'stats') && !!stats.bookTitle;
 
   const onStyleScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!area.w) return;
     const i = Math.round(e.nativeEvent.contentOffset.x / area.w);
     const next = LAYOUTS[Math.max(0, Math.min(LAYOUTS.length - 1, i))];
-    if (next && next.key !== layout) {
+    if (next && next.key !== current) {
       Haptics.selectionAsync();
       setLayout(next.key);
     }
@@ -272,10 +346,7 @@ export default function ShareCard() {
   };
 
   const statusLine: Record<SaveStatus, string> = {
-    idle:
-      mode === 'transparent'
-        ? 'Saves a transparent PNG you can drop over your story.'
-        : 'Saves a 1080×1350 card to your photos.',
+    idle: 'Saves a transparent PNG you can drop over your story.',
     working: 'Saving…',
     saved: 'Saved to Photos.',
     denied: 'Photo access is off. Enable it in Settings to save.',
@@ -308,15 +379,14 @@ export default function ShareCard() {
             {LAYOUTS.map((l) => (
               <View key={l.key} style={[styles.page, { width: area.w }]}>
                 <View style={[styles.previewBox, { width: previewW + 20 }]}>
-                  {mode === 'transparent' ? <PreviewChecker textColor={textColor} /> : null}
+                  <PreviewChecker textColor={textColor} />
                   <View style={styles.cardWrap}>
                     <ShareCardCanvas
-                      variant={variant}
-                      mode={mode}
                       layout={l.key}
                       stats={stats}
                       levelName={levelName}
                       textColor={textColor}
+                      bookArt={art}
                       width={previewW}
                     />
                   </View>
@@ -329,7 +399,18 @@ export default function ShareCard() {
 
       {/* Style indicator — name + dots (tap a dot to jump) */}
       <View style={styles.controls}>
-        <Text style={[styles.styleName, { color: t.text }]}>{LAYOUTS[idx]?.label}</Text>
+        {/* The book picture is a small button on the name line, not a row of its
+            own: a row that comes and goes either moves the preview or leaves a
+            hole on the cards that don't use it. Here it fades without moving
+            anything. */}
+        <View style={styles.nameLine}>
+          <Text style={[styles.styleName, { color: t.text }]}>{LAYOUTS[idx]?.label}</Text>
+          {stats.bookTitle ? (
+            <FadeRow visible={usesArt} style={styles.artPillWrap}>
+              <BookArtButton value={art} onChange={setBookArt} hasCover={!!bookCoverUrl} />
+            </FadeRow>
+          ) : null}
+        </View>
         <View style={styles.dots}>
           {LAYOUTS.map((l, i) => (
             <Pressable
@@ -353,6 +434,8 @@ export default function ShareCard() {
         </View>
       </View>
 
+      {/* Every layout uses the colour (the bookmark takes it as its paper), so this
+          row never comes and goes. */}
       <View style={styles.colorWrap}>
         <CardColorPicker value={textColor} onChange={setTextColor} />
       </View>
@@ -393,12 +476,11 @@ export default function ShareCard() {
       <View style={styles.offscreen} pointerEvents="none">
         <ShareCardCanvas
           ref={shotRef}
-          variant={variant}
-          mode={mode}
-          layout={layout}
+          layout={current}
           stats={stats}
           levelName={levelName}
           textColor={textColor}
+          bookArt={art}
           width={CAPTURE_WIDTH}
         />
       </View>
@@ -406,9 +488,79 @@ export default function ShareCard() {
   );
 }
 
+const LAYOUT_LABEL: Record<CardLayout, string> = {
+  feature: 'Feature',
+  stats: 'Stats',
+  route: 'Page route',
+  grid: 'Stat grid',
+  progress: 'Book progress',
+  minimal: 'Just the number',
+  streak: 'Streak',
+  week: 'This week',
+  pb: 'Personal best',
+  bookmark: 'Bookmark',
+};
+
+const ART_OPTIONS: { key: BookArt; label: string; icon: 'image-outline' | 'book-outline' | 'remove-circle-outline' }[] = [
+  { key: 'cover', label: 'Cover', icon: 'image-outline' },
+  { key: 'mark', label: 'Book mark', icon: 'book-outline' },
+  { key: 'none', label: 'No book', icon: 'remove-circle-outline' },
+];
+
+// A control that fades out when the current card doesn't use it. Hidden, it takes
+// no taps and is skipped by screen readers.
+function FadeRow({ visible, style, children }: { visible: boolean; style?: object; children: React.ReactNode }) {
+  const reduce = useReducedMotion();
+  const o = useSharedValue(visible ? 1 : 0);
+  useEffect(() => {
+    o.value = reduce ? (visible ? 1 : 0) : withTiming(visible ? 1 : 0, { duration: DURATION.quick, easing: EASE.inOut });
+  }, [visible, reduce, o]);
+  const fade = useAnimatedStyle(() => ({ opacity: o.value }));
+  return (
+    <Animated.View
+      style={[style, fade]}
+      pointerEvents={visible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+// The book picture on feature/stats: one tap steps Cover → Book mark → No book.
+// It used to be two extra carousel pages ("No cover" copies of each layout).
+function BookArtButton({ value, onChange, hasCover }: { value: BookArt; onChange: (v: BookArt) => void; hasCover: boolean }) {
+  const t = useTheme();
+  const options = ART_OPTIONS.filter((o) => hasCover || o.key !== 'cover');
+  const i = Math.max(0, options.findIndex((o) => o.key === value));
+  const cur = options[i];
+  const next = options[(i + 1) % options.length];
+  return (
+    <Pressable
+      onPress={() => {
+        Haptics.selectionAsync();
+        onChange(next.key);
+      }}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={`Book picture: ${cur.label}`}
+      accessibilityHint={`Changes to ${next.label}`}
+      style={({ pressed }) => [styles.artPill, { borderColor: t.border, backgroundColor: t.bgSec }, pressed && { opacity: 0.7 }]}
+    >
+      <Ionicons name={cur.icon} size={14} color={t.text} />
+      <Text style={[styles.artPillText, { color: t.text }]} numberOfLines={1}>{cur.label}</Text>
+    </Pressable>
+  );
+}
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  nameLine: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', minHeight: 32 },
+  // Pinned to the right of the centred name, so it never shifts the name or the dots.
+  artPillWrap: { position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center' },
+  artPill: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 10, borderRadius: RADIUS.full, borderWidth: BORDER_WIDTH },
+  artPillText: { fontFamily: FONTS.uiSemiBold, fontSize: 12.5, ...NO_FONT_PAD },
   column: CENTER_COLUMN_FILL,
   fallback: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   fallbackText: { fontFamily: FONTS.uiMedium, fontSize: 15 },

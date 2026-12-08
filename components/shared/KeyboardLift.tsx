@@ -1,4 +1,4 @@
-import type { StyleProp, ViewStyle } from 'react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 
 /*
@@ -26,10 +26,15 @@ import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-re
  * be moving the window underneath this.
  */
 
-/** Live keyboard height as `paddingBottom`. Use on a container that owns the bottom edge. */
-export function useKeyboardLift() {
+/**
+ * Live keyboard height as `paddingBottom`. Use on a container that owns the bottom edge.
+ * `base` is the padding the container wants with the keyboard closed: the lift is
+ * the LARGER of the two, so a screen's own bottom padding survives. It used to be
+ * overwritten with 0, which put read-today's Next button on the screen's edge.
+ */
+export function useKeyboardLift(base = 0) {
   const keyboard = useAnimatedKeyboard();
-  return useAnimatedStyle(() => ({ paddingBottom: keyboard.height.value }));
+  return useAnimatedStyle(() => ({ paddingBottom: Math.max(base, keyboard.height.value) }));
 }
 
 /** Drop-in replacement for a `<KeyboardAvoidingView style={…}>` wrapper. */
@@ -40,6 +45,9 @@ export function KeyboardLift({
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }) {
-  const lift = useKeyboardLift();
+  // The caller's own bottom padding (paddingBottom, else paddingVertical, else padding).
+  const flat = StyleSheet.flatten(style) ?? {};
+  const base = flat.paddingBottom ?? flat.paddingVertical ?? flat.padding;
+  const lift = useKeyboardLift(typeof base === 'number' ? base : 0);
   return <Animated.View style={[style, lift]}>{children}</Animated.View>;
 }

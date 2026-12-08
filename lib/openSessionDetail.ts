@@ -22,6 +22,12 @@ export function openSessionDetail(s: ReadingSession, book?: UserBook) {
       pph: s.pph != null ? String(s.pph) : '',
       isPersonalBest: s.isPersonalBest ? '1' : '',
       xpAwarded: String(s.xpAwarded),
+      // For the re-share card: who wrote it and where the read sat in the book.
+      author: book?.book.authors.join(', ') ?? '',
+      startPage: s.startPage != null ? String(s.startPage) : '',
+      endPage: s.endPage != null ? String(s.endPage) : '',
+      pageCount: String(book?.pageCountOverride ?? book?.book.pageCount ?? ''),
+      endedAt: s.endedAt,
     },
   } as unknown as Href);
 }

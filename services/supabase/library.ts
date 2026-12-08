@@ -47,6 +47,9 @@ export function mapUserBook(r: any): UserBook {
     startedAt: r.started_at ?? null,
     finishedAt: r.finished_at ?? null,
     isFavorite: r.is_favorite ?? false,
+    ebookCfi: r.ebook_cfi ?? null,
+    ebookFraction: r.ebook_fraction ?? null,
+    ebookPositionAt: r.ebook_position_at ?? null,
   };
 }
 
@@ -205,6 +208,32 @@ export const libraryApi: Partial<QuireApi> = {
     const { data, error } = await supabase
       .from('user_books')
       .update({ is_favorite: isFavorite })
+      .eq('id', userBookId)
+      .select(USER_BOOK_SELECT)
+      .single();
+    if (error) throw error;
+    return mapUserBook(data);
+  },
+
+  async saveReadingPosition(userBookId: string, cfi: string, fraction: number) {
+    // Owner-scoped by RLS. Bounded by checks in 20261208000000_ebook_position.
+    const { error } = await supabase
+      .from('user_books')
+      .update({
+        ebook_cfi: cfi.slice(0, 2000),
+        ebook_fraction: Math.max(0, Math.min(1, fraction)),
+        ebook_position_at: new Date().toISOString(),
+      })
+      .eq('id', userBookId);
+    if (error) throw error;
+  },
+
+  async setPageCount(userBookId: string, pageCount: number | null) {
+    // page_count_override has existed since B1 and is owner-scoped by RLS. It only
+    // changes the progress denominator — pages read still come from sessions.
+    const { data, error } = await supabase
+      .from('user_books')
+      .update({ page_count_override: pageCount == null ? null : Math.max(1, Math.round(pageCount)) })
       .eq('id', userBookId)
       .select(USER_BOOK_SELECT)
       .single();

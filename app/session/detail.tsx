@@ -33,6 +33,11 @@ export default function SessionDetail() {
     pph?: string;
     isPersonalBest?: string;
     xpAwarded?: string;
+    author?: string;
+    startPage?: string;
+    endPage?: string;
+    pageCount?: string;
+    endedAt?: string;
   }>();
 
   const [deleting, setDeleting] = useState(false);
@@ -100,6 +105,12 @@ export default function SessionDetail() {
         pages: String(pages),
         minutes: String(minutes),
         pph: pph != null ? String(pph) : '0',
+        author: p.author ?? '',
+        startPage: p.startPage ?? '',
+        endPage: p.endPage ?? '',
+        pageCount: p.pageCount ?? '',
+        endedAt: p.endedAt ?? '',
+        pb: isPB ? '1' : '',
       },
     } as unknown as Href);
   };
@@ -163,7 +174,9 @@ export default function SessionDetail() {
               </Text>
             </View>
           ) : (
-            <>
+            // A View with its own gap, not a fragment: inside one Reveal the screen's
+            // gap does not apply between these two, and the tiles touched the card.
+            <View style={styles.statBlock}>
               {/* Hero stat */}
               <View style={[styles.heroCard, { backgroundColor: t.bgSec, borderColor: t.border }]}>
                 <Text style={[styles.hero, { color: t.text }]}>{hero}</Text>
@@ -188,7 +201,7 @@ export default function SessionDetail() {
                   </View>
                 ))}
               </View>
-            </>
+            </View>
           )}
         </Reveal>
 
@@ -231,6 +244,7 @@ const styles = StyleSheet.create({
   checkInTitle: { fontFamily: FONTS.uiBold, fontSize: 22, letterSpacing: 1 },
   checkInSub: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20, textAlign: 'center', maxWidth: 300 },
 
+  statBlock: { gap: 12 },
   statRow: { flexDirection: 'row', gap: 12, alignItems: 'stretch' },
   statTile: {
     flex: 1, alignItems: 'center', justifyContent: 'center',

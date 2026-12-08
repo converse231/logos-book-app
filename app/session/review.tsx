@@ -6,16 +6,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
-import { FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD } from '@/theme/tokens';
+import { FONTS, BORDER_WIDTH, RADIUS } from '@/theme/tokens';
 import { CENTER_COLUMN } from '@/theme/layout';
 import { useApi } from '@/services/ApiContext';
 import { localDateString, useSessionStore, uuidv4 } from '@/stores/sessionStore';
@@ -27,6 +25,9 @@ import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
+import { NumberField } from '@/components/session/NumberField';
+import { FinishToggle } from '@/components/session/FinishToggle';
+import { finishBook, nearTheEnd } from '@/components/library/bookProgress';
 
 // Session Review — the step between finishing and celebrating.
 //
@@ -79,7 +80,7 @@ export default function SessionReview() {
       pages,
       pph: pages > 0 ? Math.round(pages / (mins / 60)) : 0,
       progress: maxPage && maxPage > 0 ? Math.min(1, end / maxPage) : null,
-      atLastPage: !!maxPage && maxPage > 0 && end >= maxPage,
+      nearEnd: nearTheEnd(end, maxPage),
     };
   }, [endPage, minutes, start, maxPage]);
 
@@ -164,13 +165,7 @@ export default function SessionReview() {
         // Marking the book finished is a separate write, and deliberately after the
         // session: if it fails the session still counts, and status is trivially
         // fixable from the book detail screen.
-        if (markFinished) {
-          try {
-            await api.updateBookStatus(active.userBookId, 'finished');
-          } catch {
-            /* non-fatal — the session is what matters here */
-          }
-        }
+        if (markFinished) await finishBook(api, active.userBookId, isAudio ? null : derived.end, maxPage);
         setResult(result);
         track('session_completed', {
           format: active.format,
@@ -253,7 +248,7 @@ export default function SessionReview() {
 
           {/* The two editable values. */}
           {!isAudio ? (
-            <Field
+            <NumberField
               label="End page"
               value={endPage}
               onChange={setEndPage}
@@ -263,7 +258,7 @@ export default function SessionReview() {
               accessibilityLabel="End page"
             />
           ) : null}
-          <Field
+          <NumberField
             label="Duration"
             value={minutes}
             onChange={setMinutes}
@@ -286,40 +281,15 @@ export default function SessionReview() {
             ) : null}
           </View>
 
-          {/* Offered only when the end page actually reaches the last one — otherwise
-              it's a control that's wrong ~99% of the time. */}
-          {derived.atLastPage ? (
-            <Pressable
-              onPress={() => {
-                Haptics.selectionAsync();
-                setMarkFinished((v) => !v);
-              }}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: markFinished }}
-              accessibilityLabel="Mark this book as finished"
-              style={[
-                styles.finishRow,
-                {
-                  backgroundColor: markFinished ? t.accentMuted : t.bgSec,
-                  borderColor: t.border,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.checkbox,
-                  { borderColor: t.border, backgroundColor: markFinished ? t.accent : 'transparent' },
-                ]}
-              >
-                {markFinished ? <Ionicons name="checkmark" size={14} color={PALETTE.onAccent} /> : null}
-              </View>
-              <View style={styles.finishCopy}>
-                <Text style={[styles.finishTitle, { color: t.text }]}>Mark as finished</Text>
-                <Text style={[styles.finishSub, { color: t.textSec }]}>
-                  You&rsquo;re on the last page — move it to your finished shelf.
-                </Text>
-              </View>
-            </Pressable>
+          {/* Offered in the last 10% of the book, not only on its literal last page:
+              appendix and notes mean many readers finish a few pages short. */}
+          {derived.nearEnd && maxPage ? (
+            <FinishToggle
+              checked={markFinished}
+              onToggle={() => setMarkFinished((v) => !v)}
+              endPage={derived.end}
+              maxPage={maxPage}
+            />
           ) : null}
         </ScrollView>
 
@@ -346,51 +316,6 @@ export default function SessionReview() {
   );
 }
 
-function Field({
-  label,
-  value,
-  onChange,
-  hint,
-  placeholder,
-  autoFocus,
-  accessibilityLabel,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  hint?: string;
-  placeholder?: string;
-  autoFocus?: boolean;
-  accessibilityLabel: string;
-}) {
-  const t = useTheme();
-  return (
-    <View style={[styles.field, { backgroundColor: t.bgSec, borderColor: t.border }]}>
-      <View style={styles.fieldLeft}>
-        <Text style={[styles.fieldLabel, { color: t.textSec }]}>{label.toUpperCase()}</Text>
-        <View style={styles.fieldValueRow}>
-          <TextInput
-            value={value}
-            onChangeText={(v) => onChange(v.replace(/[^0-9]/g, ''))}
-            keyboardType="number-pad"
-            returnKeyType="done"
-            selectTextOnFocus
-            autoFocus={autoFocus}
-            maxLength={5}
-            placeholder={placeholder}
-            placeholderTextColor={t.textTer}
-            accessibilityLabel={accessibilityLabel}
-            style={[styles.fieldInput, { color: t.text }]}
-          />
-          {hint ? <Text style={[styles.fieldHint, { color: t.textTer }]}>{hint}</Text> : null}
-        </View>
-      </View>
-      <View style={[styles.pencil, { backgroundColor: t.accentMuted, borderColor: t.border }]}>
-        <Ionicons name="pencil" size={12} color={t.accentText} />
-      </View>
-    </View>
-  );
-}
 
 function Derived({ value, label, t }: { value: string; label: string; t: ReturnType<typeof useTheme> }) {
   return (
@@ -415,21 +340,6 @@ const styles = StyleSheet.create({
   bookTitle: { fontFamily: FONTS.serifBold, fontSize: 18, lineHeight: 23 },
   bookSub: { fontFamily: FONTS.uiRegular, fontSize: 12, marginTop: 3 },
 
-  field: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 14, paddingVertical: 11,
-    borderWidth: BORDER_WIDTH_THICK, borderRadius: RADIUS.md,
-    boxShadow: `3px 3px 0px ${INK}`,
-  },
-  fieldLeft: { flex: 1 },
-  fieldLabel: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 1.2 },
-  fieldValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 7 },
-  fieldInput: {
-    fontFamily: FONTS.monoBold, fontSize: 24, padding: 0, minWidth: 62,
-    fontVariant: ['tabular-nums'], ...NO_FONT_PAD,
-  },
-  fieldHint: { fontFamily: FONTS.mono, fontSize: 12 },
-  pencil: { width: 26, height: 26, borderRadius: RADIUS.sm, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
   derived: {
     flexDirection: 'row', borderWidth: BORDER_WIDTH, borderStyle: 'dashed',
@@ -439,15 +349,6 @@ const styles = StyleSheet.create({
   derivedValue: { fontFamily: FONTS.monoBold, fontSize: 16, fontVariant: ['tabular-nums'] },
   derivedLabel: { fontFamily: FONTS.mono, fontSize: 11, letterSpacing: 1, marginTop: 2 },
 
-  finishRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 13,
-    borderWidth: BORDER_WIDTH_THICK, borderRadius: RADIUS.md, marginTop: 4,
-    boxShadow: `3px 3px 0px ${INK}`,
-  },
-  checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
-  finishCopy: { flex: 1 },
-  finishTitle: { fontFamily: FONTS.uiBold, fontSize: 14 },
-  finishSub: { fontFamily: FONTS.uiRegular, fontSize: 11.5, lineHeight: 16, marginTop: 2 },
 
   footer: { ...CENTER_COLUMN, paddingHorizontal: 18, paddingTop: 10, gap: 4 },
   discard: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },

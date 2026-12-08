@@ -32,6 +32,9 @@ import { StarRating } from '@/components/library/StarRating';
 import { plainText } from '@/lib/bookSearch';
 import { getBookProgress } from '@/components/library/bookProgress';
 import { FinishedDatePicker } from '@/components/library/FinishedDatePicker';
+import { PageCountEditor } from '@/components/library/PageCountEditor';
+import { PrimaryButton } from '@/components/shared/PrimaryButton';
+import { NotAnEpubError, getEbook, importEbook } from '@/lib/reader/ebooks';
 import { Reveal } from '@/components/shared/Reveal';
 import { extremeRatingPrompt } from '@/lib/ratingPrompt';
 import { formatStars, ratingLabel } from '@/lib/ratingLabels';
@@ -77,6 +80,8 @@ export default function BookDetail() {
   const [error, setError] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [lengthOpen, setLengthOpen] = useState(false);
+  const [hasEbook, setHasEbook] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [savingRating, setSavingRating] = useState(false);
 
@@ -84,6 +89,8 @@ export default function BookDetail() {
     useCallback(() => {
       let alive = true;
       setError(false);
+      // An imported EPUB lives on this phone only (lib/reader/ebooks).
+      getEbook(userBookId).then((e) => alive && setHasEbook(!!e)).catch(() => {});
       api.getUserBook(userBookId)
         .then((b) => {
           if (!alive) return;
@@ -197,6 +204,28 @@ export default function BookDetail() {
   const blurb = plainText(book.description);
 
   const startSession = () => router.push(`/session/${ub.id}` as Href);
+
+  // Read in the app, or import the EPUB first (system file picker → a copy on
+  // this phone). Opens the reader straight after a successful import.
+  const openReader = async () => {
+    if (hasEbook) {
+      router.push(`/reader/${ub.id}` as Href);
+      return;
+    }
+    try {
+      const e = await importEbook(ub.id);
+      if (!e) return; // cancelled
+      setHasEbook(true);
+      router.push(`/reader/${ub.id}` as Href);
+    } catch (err) {
+      if (err instanceof NotAnEpubError) {
+        Alert.alert('That isn’t an EPUB', 'Quire opens .epub files. Pick a DRM-free EPUB.');
+      } else {
+        console.warn('[book] EPUB import failed', err);
+        Alert.alert('Couldn’t import that file', 'Please try again.');
+      }
+    }
+  };
   const writeReview = () =>
     router.push(`/(modals)/review?bookId=${book.id}&title=${encodeURIComponent(book.title)}` as Href);
 
@@ -277,7 +306,11 @@ export default function BookDetail() {
   // full-width tile so nothing truncates. Genres live in the chips above.
   const compactDetails: DetailItem[] = [
     book.publishedYear ? { icon: 'calendar-outline', label: 'Published', value: String(book.publishedYear) } : null,
-    length ? { icon: format === 'audiobook' ? 'time-outline' : 'reader-outline', label: 'Length', value: length } : null,
+    // Page length is editable (an edition's real count, or where the story ends);
+    // audiobook length stays read-only.
+    format !== 'audiobook'
+      ? { icon: 'reader-outline', label: 'Length', value: length ?? 'Not set', onPress: () => setLengthOpen(true) }
+      : length ? { icon: 'time-outline', label: 'Length', value: length } : null,
     { icon: formatIcon(format), label: 'Format', value: formatLabel(format) },
     book.language ? { icon: 'globe-outline', label: 'Language', value: languageLabel(book.language) } : null,
   ].filter(Boolean) as DetailItem[];
@@ -366,6 +399,27 @@ export default function BookDetail() {
           )}
 
         </Reveal>
+
+        {/* Read the EPUB in the app. Not for audiobooks. */}
+        {format !== 'audiobook' ? (
+          <Reveal index={1}>
+            <View style={styles.readerBlock}>
+              <PrimaryButton
+                label={hasEbook ? 'Read in Quire' : 'Import an EPUB'}
+                icon="book"
+                variant="secondary"
+                size="md"
+                onPress={openReader}
+                accessibilityLabel={hasEbook ? 'Read this book in Quire' : 'Import an EPUB file to read in Quire'}
+              />
+              {hasEbook ? null : (
+                <Text style={[styles.readerNote, { color: t.textTer }]}>
+                  DRM-free EPUB files only. Kindle and Apple Books purchases can’t be opened.
+                </Text>
+              )}
+            </View>
+          </Reveal>
+        ) : null}
 
         {/* Identity */}
         <View>
@@ -604,7 +658,7 @@ export default function BookDetail() {
             <View style={styles.detailWrap}>
               <View style={styles.detailGrid}>
                 {compactDetails.map((d) => (
-                  <DetailTile key={d.label} icon={d.icon} label={d.label} value={d.value} t={t} />
+                  <DetailTile key={d.label} icon={d.icon} label={d.label} value={d.value} onPress={d.onPress} t={t} />
                 ))}
               </View>
               {wideDetails.map((d) => (
@@ -680,6 +734,21 @@ export default function BookDetail() {
         initialISO={ub.finishedAt}
         onClose={() => setDatePickerOpen(false)}
         onConfirm={finishWithDate}
+      />
+      <PageCountEditor
+        visible={lengthOpen}
+        current={ub.pageCountOverride ?? book.pageCount}
+        catalog={book.pageCount}
+        onClose={() => setLengthOpen(false)}
+        onSave={async (pageCount) => {
+          try {
+            setUb(await api.setPageCount(ub.id, pageCount));
+            setLengthOpen(false);
+          } catch (e) {
+            console.warn('[book] could not save the length', e);
+            Alert.alert('Could not save the length', 'Please try again.');
+          }
+        }}
       />
     </ScreenBackground>
   );
@@ -803,23 +872,37 @@ function CTAButton({ label, icon, onPress }: { label: string; icon: keyof typeof
   );
 }
 
-type DetailItem = { icon: keyof typeof Ionicons.glyphMap; label: string; value: string };
+type DetailItem = { icon: keyof typeof Ionicons.glyphMap; label: string; value: string; onPress?: () => void };
 
 function DetailTile({
   icon,
   label,
   value,
+  onPress,
   t,
   wide = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   value: string;
+  onPress?: () => void;
   t: ReturnType<typeof useTheme>;
   wide?: boolean;
 }) {
   return (
-    <View style={[styles.dTile, { backgroundColor: t.bgSec, borderColor: t.border }, wide ? styles.dTileWide : styles.dTileHalf]}>
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessible={!!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={onPress ? `${label}: ${value}. Edit` : undefined}
+      style={({ pressed }) => [
+        styles.dTile,
+        { backgroundColor: t.bgSec, borderColor: t.border },
+        wide ? styles.dTileWide : styles.dTileHalf,
+        pressed && { opacity: 0.7 },
+      ]}
+    >
       <View style={[styles.dIcon, { backgroundColor: t.bgTer }]}>
         {/* Every About row is coral at 16px, so one tint covers the lot. Rows whose
             glyph has no art yet (audiobook length's clock, say) fall through to the
@@ -832,7 +915,8 @@ function DetailTile({
         </Text>
         <Text style={[styles.dLabel, { color: t.textSec }]}>{label}</Text>
       </View>
-    </View>
+      {onPress ? <Ionicons name="pencil" size={13} color={t.textTer} /> : null}
+    </Pressable>
   );
 }
 
@@ -941,6 +1025,8 @@ const styles = StyleSheet.create({
   },
 
   ctaWrap: { position: 'relative' },
+  readerBlock: { gap: 8 },
+  readerNote: { fontFamily: FONTS.uiRegular, fontSize: 12, lineHeight: 16, textAlign: 'center' },
   cta: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 56,
     borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK, borderColor: INK, backgroundColor: PALETTE.accent,

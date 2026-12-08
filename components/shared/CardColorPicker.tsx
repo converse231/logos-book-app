@@ -61,14 +61,19 @@ export function CardColorPicker({
 // The transparency checkerboard behind both composers' previews. It follows the
 // chosen text colour: white text — the default — on the light cream checks was
 // close to invisible, so the reader was previewing a card they could not read.
+//
+// The board is painted in one colour and only the alternate squares are drawn on
+// top. Drawing every square left hairline seams wherever the fractional cell sizes
+// rounded apart, and the cream page showed through them as lines across the card.
+// Now a seam can only show the board's own colour.
 export function PreviewChecker({ textColor }: { textColor: CardTextColor }) {
   const [a, b] = textColor === 'white' ? ['#3A332B', '#2B2520'] : ['#E5E0D2', '#F6EEDF'];
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: b }]} pointerEvents="none">
       {Array.from({ length: 9 }).map((_, r) => (
         <View key={r} style={styles.checkerRow}>
           {Array.from({ length: 7 }).map((_, c) => (
-            <View key={c} style={[styles.checkerCell, { backgroundColor: (r + c) % 2 === 0 ? a : b }]} />
+            <View key={c} style={[styles.checkerCell, (r + c) % 2 === 0 && { backgroundColor: a }]} />
           ))}
         </View>
       ))}

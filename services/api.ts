@@ -129,6 +129,11 @@ export interface QuireApi {
   removeBook(userBookId: string): Promise<void>;
   /** Toggle the favorite (heart) flag on a shelf book. */
   setFavorite(userBookId: string, isFavorite: boolean): Promise<UserBook>;
+  /** The reader's own length for this copy (an edition's real count, or where the
+   *  story ends before the back matter). null falls back to the catalog count. */
+  setPageCount(userBookId: string, pageCount: number | null): Promise<UserBook>;
+  /** In-app reader position (CFI + 0-1 fraction), so another device opens at the same place. */
+  saveReadingPosition(userBookId: string, cfi: string, fraction: number): Promise<void>;
 
   // ── Sessions ──────────────────────────────────────────────────────────────
   /** All post-session side effects (streak/XP/badges/insight/comeback) happen here.

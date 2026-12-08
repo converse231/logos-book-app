@@ -13,7 +13,10 @@ export interface ActiveSession {
   format: BookFormat;
   startedAtMs: number; // device clock
   startPage: number;
+  /** The reader's length for this copy (their override, else the catalog's). */
   pageCount: number | null;
+  /** For the share card. Optional: a snapshot from an older build has none. */
+  author?: string | null;
 }
 
 interface SessionState {

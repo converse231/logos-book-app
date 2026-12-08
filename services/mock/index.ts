@@ -320,6 +320,20 @@ export const mockApi: QuireApi = {
     return updated;
   },
 
+  async saveReadingPosition(userBookId: string, cfi: string, fraction: number) {
+    const i = MOCK_USER_BOOKS.findIndex((b) => b.id === userBookId);
+    if (i >= 0) MOCK_USER_BOOKS[i] = { ...MOCK_USER_BOOKS[i], ebookCfi: cfi, ebookFraction: fraction, ebookPositionAt: new Date().toISOString() };
+  },
+
+  async setPageCount(userBookId: string, pageCount: number | null) {
+    await delay(150);
+    const found = MOCK_USER_BOOKS.find((b) => b.id === userBookId) ?? MOCK_USER_BOOK;
+    const updated = { ...found, pageCountOverride: pageCount } as UserBook;
+    const i = MOCK_USER_BOOKS.findIndex((b) => b.id === userBookId);
+    if (i >= 0) MOCK_USER_BOOKS[i] = updated;
+    return updated;
+  },
+
   // ── Sessions ────────────────────────────────────────────────────────────
   // This mirrors the complete_session edge-function contract.
   // ALL gamification results come from here — never computed by the caller.

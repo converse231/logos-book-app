@@ -203,7 +203,8 @@ export default function SessionTracker() {
           format: snap.sessionBook.format,
           startedAtMs: snap.startedAtMs,
           startPage: snap.sessionBook.currentPage,
-          pageCount: snap.sessionBook.book.pageCount,
+          pageCount: snap.sessionBook.pageCountOverride ?? snap.sessionBook.book.pageCount,
+          author: snap.sessionBook.book.authors.join(', ') || null,
         });
         startReadingActivity({
           bookTitle: snap.sessionBook.book.title,
@@ -361,7 +362,8 @@ export default function SessionTracker() {
       format: b.format,
       startedAtMs: startedAtRef.current,
       startPage: start,
-      pageCount: b.book.pageCount,
+      pageCount: b.pageCountOverride ?? b.book.pageCount,
+      author: b.book.authors.join(', ') || null,
     });
     setPhase('running');
     // Persist so the session survives a background process-kill (see restore effect).

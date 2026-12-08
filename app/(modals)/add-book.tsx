@@ -229,15 +229,29 @@ export default function AddBook() {
           ) : null}
         </View>
 
-        <Pressable
-          onPress={() => router.replace('/(modals)/scanner' as Href)}
-          accessibilityRole="button"
-          accessibilityLabel="Scan an ISBN instead"
-          style={({ pressed }) => [styles.scanRow, pressed && { opacity: 0.7 }]}
-        >
-          <AppIcon name="barcode" tint="accent" size={18} />
-          <Text style={[styles.scanText, { color: t.accentText }]}>Scan an ISBN instead</Text>
-        </Pressable>
+        <View style={styles.altRow}>
+          <Pressable
+            onPress={() => router.replace('/(modals)/scanner' as Href)}
+            accessibilityRole="button"
+            accessibilityLabel="Scan an ISBN instead"
+            hitSlop={8}
+            style={({ pressed }) => [styles.scanRow, pressed && { opacity: 0.7 }]}
+          >
+            <AppIcon name="barcode" tint="accent" size={18} />
+            <Text style={[styles.scanText, { color: t.accentText }]}>Scan an ISBN</Text>
+          </Pressable>
+          {/* An EPUB you already have: read its details, find the book, open it. */}
+          <Pressable
+            onPress={() => router.replace('/(modals)/import-epub' as Href)}
+            accessibilityRole="button"
+            accessibilityLabel="Add an EPUB file to read in Quire"
+            hitSlop={8}
+            style={({ pressed }) => [styles.scanRow, pressed && { opacity: 0.7 }]}
+          >
+            <Ionicons name="document-text-outline" size={18} color={t.accentText} />
+            <Text style={[styles.scanText, { color: t.accentText }]}>Add an EPUB file</Text>
+          </Pressable>
+        </View>
 
         <View style={styles.resultsArea}>
           {showingResults && searching ? (
@@ -294,6 +308,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   searchInput: { flex: 1, fontFamily: FONTS.uiMedium, fontSize: 15, padding: 0 },
+  altRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 22, rowGap: 8 },
   scanRow: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' },
   scanText: { fontFamily: FONTS.uiSemiBold, fontSize: 14 },
   resultsArea: { height: 380 },

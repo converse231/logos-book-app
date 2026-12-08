@@ -31,7 +31,6 @@ import { RefreshingOverlay, HIDDEN_SPINNER } from '@/components/shared/Refreshin
 import { SectionHeader } from '@/components/shared/SectionHeader';
 import { SessionRow } from '@/components/session/SessionRow';
 import { ChallengeCard, ChallengeCardProps } from '@/components/home/ChallengeCard';
-import { ReadTodayCard } from '@/components/home/ReadTodayCard';
 import { localDateString } from '@/stores/sessionStore';
 import { drainQueue } from '@/lib/sessionQueue';
 import { takeBreakOverlay, takeStreakCelebration } from '@/lib/streakCelebration';
@@ -320,7 +319,8 @@ export default function Home() {
           </View>
         </View>
 
-        {/* 1 — Illustrated streak hero (Duolingo-style, keyed to live streak state) */}
+        {/* 1 — The streak: painting, count, this week and the log button in one card.
+            (The week + "I read today" used to be a separate card further down.) */}
         <View>
           <StreakHero
             currentStreak={data.streak.currentStreak}
@@ -329,6 +329,9 @@ export default function Home() {
             almostThere={!!data.almostThere}
             readToday={readToday}
             onPress={() => router.push('/(tabs)/stats' as Href)}
+            readDates={readDates}
+            streak={data.streak}
+            onLog={() => router.push('/(modals)/read-today' as Href)}
           />
         </View>
 
@@ -392,16 +395,6 @@ export default function Home() {
               </PressBlock>
             </Card>
           )}
-        </View>
-
-        {/* 3 — Daily check-in: the week strip + "I read today" streak saver */}
-        <View>
-          <ReadTodayCard
-            readDates={readDates}
-            readToday={readToday}
-            streak={data.streak}
-            onLog={() => router.push('/(modals)/read-today' as Href)}
-          />
         </View>
 
         {/* 4 — Reading stats (tinted blocks; almost-there lives in the hero + challenges) */}

@@ -17,6 +17,20 @@ import { OfflineNotice } from '@/components/shared/OfflineNotice';
 import { DiscoverRow } from '@/components/discover/DiscoverRow';
 import { Reveal } from '@/components/shared/Reveal';
 import { SectionHeader } from '@/components/shared/SectionHeader';
+import { CLASSICS, classicCover } from '@/lib/reader/classics';
+
+// The classics shelf as catalog-shaped rows, so DiscoverRow draws it as-is.
+const CLASSIC_ROW: BookSearchResult[] = CLASSICS.map((c) => ({
+  googleBooksId: `gutenberg:${c.id}`,
+  title: c.title,
+  authors: [c.author],
+  coverUrl: classicCover(c.id),
+  pageCount: null,
+  durationMinutes: null,
+  publishedYear: null,
+  genres: [],
+  description: null,
+}));
 
 // NYT lists surfaced as carousels (encoded name → display title).
 const NYT_LISTS: { name: string; title: string }[] = [
@@ -169,6 +183,17 @@ export default function Discover() {
             loading={trending === null}
             onTapBook={openBook}
             onSeeAll={() => browse('Trending', 'subject:fiction bestseller')}
+          />
+        </Reveal>
+
+        {/* Free classics: public-domain EPUBs from Project Gutenberg, read in the
+            app. Tapping one downloads it and finds the book (import-epub). */}
+        <Reveal index={3}>
+          <DiscoverRow
+            title="Free classics"
+            subtitle="Read them here, free, from Project Gutenberg"
+            books={CLASSIC_ROW}
+            onTapBook={(b) => router.push(`/(modals)/import-epub?classic=${b.googleBooksId.replace('gutenberg:', '')}` as Href)}
           />
         </Reveal>
 

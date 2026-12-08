@@ -106,6 +106,10 @@ export interface UserBook {
   startedAt: string | null;
   finishedAt: string | null;
   isFavorite: boolean;
+  /** In-app reader position, synced across devices (the EPUB itself stays local). */
+  ebookCfi?: string | null;
+  ebookFraction?: number | null;
+  ebookPositionAt?: string | null;
 }
 
 export interface ReadingSession {
