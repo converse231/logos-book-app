@@ -33,6 +33,7 @@ import { SessionRow } from '@/components/session/SessionRow';
 import { ChallengeCard, ChallengeCardProps } from '@/components/home/ChallengeCard';
 import { localDateString } from '@/stores/sessionStore';
 import { drainQueue } from '@/lib/sessionQueue';
+import { offerUnfinishedRead } from '@/lib/reader/readRecovery';
 import { takeBreakOverlay, takeStreakCelebration } from '@/lib/streakCelebration';
 import { takeLevelCelebration } from '@/lib/levelCelebration';
 import { setPendingBadges, takeBadgeCelebrations } from '@/lib/badgeCelebration';
@@ -80,6 +81,8 @@ export default function Home() {
       drainQueue(api).then((synced) => {
         if (alive && synced > 0) setNonce((n) => n + 1);
       });
+      // A read the in-app reader was tracking when the app got killed.
+      offerUnfinishedRead(api, (href) => router.push(href), () => setNonce((n) => n + 1));
       const forced = lastNonce.current !== nonce;
       lastNonce.current = nonce;
       const shelfFresh = !forced && Date.now() - shelfLoadedAt.current < SHELF_FRESH_MS;

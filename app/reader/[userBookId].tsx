@@ -10,7 +10,7 @@ import { FONTS, PALETTE, RADIUS } from '@/theme/tokens';
 import { DURATION, EASE } from '@/theme/motion';
 import { useApi } from '@/services/ApiContext';
 import type { UserBook } from '@/services/types';
-import { useSessionStore, localDateString, uuidv4 } from '@/stores/sessionStore';
+import { useSessionStore } from '@/stores/sessionStore';
 import { sendOrQueue } from '@/lib/sessionQueue';
 import { track } from '@/lib/analytics';
 import { startReadingActivity, endReadingActivity } from '@/lib/liveActivity';
@@ -31,6 +31,11 @@ import {
   type ReaderThemeKey,
 } from '@/lib/reader/ebooks';
 import { markActivity, onLocation, pauseRead, resumeRead, startRead, summarize, type ReadState } from '@/lib/reader/readSession';
+import { clearReadSnapshot, readerSession, saveReadSnapshot, type ReaderBook } from '@/lib/reader/readRecovery';
+import { finishBook } from '@/components/library/bookProgress';
+
+/** Closing the book this far in asks whether it's finished. */
+const FINISH_AT = 0.97;
 
 // The in-app EPUB reader: a root Stack route above the tabs, like the session
 // tracker, so nothing else on screen competes with the page.
@@ -70,6 +75,7 @@ export default function Reader() {
   const lastLoc = useRef<ReaderLocation | null>(null);
   const read = useRef<ReadState | null>(null);
   const finishing = useRef(false);
+  const snapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -94,6 +100,35 @@ export default function Reader() {
     const localAt = ebook.positionAt ?? 0;
     startCfi.current = ub?.ebookCfi && serverAt > localAt ? ub.ebookCfi : ebook.cfi;
   }
+
+  // What a session (and the recovery snapshot) needs to know about the book.
+  const readerBook = useMemo<ReaderBook | null>(
+    () =>
+      ub
+        ? {
+            userBookId: ub.id,
+            bookId: ub.book.id,
+            format: ub.format,
+            title: ub.book.title,
+            coverUrl: ub.book.coverUrl,
+            author: ub.book.authors.join(', ') || null,
+            pageLength: ub.pageCountOverride ?? ub.book.pageCount ?? null,
+            currentPage: ub.currentPage,
+          }
+        : null,
+    [ub],
+  );
+
+  // The read is snapshotted as it goes, so a killed app can still save it
+  // (lib/reader/readRecovery). Immediately when backgrounding, debounced while reading.
+  const snapshotNow = useCallback(() => {
+    if (snapTimer.current) clearTimeout(snapTimer.current);
+    if (read.current && readerBook && !finishing.current) saveReadSnapshot(readerBook, read.current);
+  }, [readerBook]);
+  const snapshotSoon = useCallback(() => {
+    if (snapTimer.current) clearTimeout(snapTimer.current);
+    snapTimer.current = setTimeout(snapshotNow, 1000);
+  }, [snapshotNow]);
 
   const p = prefs ?? DEFAULT_PREFS;
   const theme = READER_THEMES[p.theme];
@@ -135,7 +170,10 @@ export default function Reader() {
   const onRelocate = useCallback((l: ReaderLocation) => {
     setLoc(l);
     lastLoc.current = l;
-    if (read.current) read.current = onLocation(read.current, Date.now(), l.loc, l.locTotal, l.fraction);
+    if (read.current) {
+      read.current = onLocation(read.current, Date.now(), l.loc, l.locTotal, l.fraction);
+      snapshotSoon();
+    }
     if (firstCfi.current == null) firstCfi.current = l.cfi;
     // The controls start visible so a first-time reader can find them, and step
     // aside on the first real page turn.
@@ -145,13 +183,14 @@ export default function Reader() {
     pendingServer.current = { cfi: l.cfi, fraction: l.fraction };
     if (serverTimer.current) clearTimeout(serverTimer.current);
     serverTimer.current = setTimeout(flushServer, 5000);
-  }, [userBookId, flushServer]);
+  }, [userBookId, flushServer, snapshotSoon]);
 
   // ── Tracking ──────────────────────────────────────────────────────────────
   const startTracking = useCallback(() => {
     const l = lastLoc.current;
     read.current = startRead(Date.now(), l?.loc ?? null, l?.locTotal ?? null, l?.fraction ?? 0);
     setTracking('on');
+    snapshotNow();
     if (ub) {
       startReadingActivity({
         bookTitle: ub.book.title,
@@ -162,7 +201,7 @@ export default function Reader() {
         pageCount: ub.pageCountOverride ?? ub.book.pageCount,
       });
     }
-  }, [ub]);
+  }, [ub, snapshotNow]);
 
   // Backgrounding stops the clock; it restarts when the app comes back.
   useEffect(() => {
@@ -171,54 +210,54 @@ export default function Reader() {
         if (read.current) read.current = resumeRead(read.current, Date.now());
       } else {
         if (read.current) read.current = pauseRead(read.current, Date.now());
+        // The moment iOS may kill the app: the snapshot has to be current now.
+        snapshotNow();
         flushServer();
       }
     });
     return () => sub.remove();
-  }, [flushServer]);
+  }, [flushServer, snapshotNow]);
 
   useEffect(() => () => {
     if (localTimer.current) clearTimeout(localTimer.current);
+    if (snapTimer.current) clearTimeout(snapTimer.current);
     flushServer();
     endReadingActivity();
   }, [flushServer]);
 
-  /** Sends the session if there is one worth sending. True when it navigated away. */
-  const finish = async (): Promise<boolean> => {
+  /**
+   * Sends the session if there is one worth sending. True when it navigated away.
+   * `markFinished` moves the read to the book's last page (keeping the pages
+   * counted) and marks the book finished once the session is in.
+   */
+  const finish = async (markFinished: boolean): Promise<boolean> => {
     flushServer();
     const s = read.current;
-    if (!s || !ub || finishing.current) {
+    if (!s || !ub || !readerBook || finishing.current) {
       endReadingActivity();
       return false;
     }
     finishing.current = true;
     read.current = null;
+    if (snapTimer.current) clearTimeout(snapTimer.current);
     endReadingActivity();
-    const pageLength = ub.pageCountOverride ?? ub.book.pageCount ?? null;
-    const sum = summarize(s, Date.now(), pageLength, ub.currentPage);
+    const pageLength = readerBook.pageLength;
+    const end = Date.now();
+    let sum = summarize(s, end, pageLength, ub.currentPage);
+    // The snapshot is spent either way: a session goes in (or to the offline
+    // queue), or there was nothing worth saving.
+    await clearReadSnapshot();
     if (!sum.qualifies) return false; // under a minute: not a session
+    if (markFinished && pageLength && sum.endPage < pageLength) {
+      const shift = pageLength - sum.endPage;
+      sum = { ...sum, startPage: sum.startPage + shift, endPage: pageLength };
+    }
 
     setSaving(true);
-    const end = Date.now();
     try {
-      const result = await sendOrQueue(api, {
-        clientUuid: uuidv4(),
-        userBookId: ub.id,
-        bookId: ub.book.id,
-        format: ub.format,
-        // The session's length is ACTIVE time, so pace stays honest.
-        startedAt: new Date(end - sum.activeMs).toISOString(),
-        endedAt: new Date(end).toISOString(),
-        startPage: sum.startPage,
-        endPage: sum.endPage,
-        minutesListened: null,
-        endPositionMin: null,
-        localDate: localDateString(),
-        source: 'live',
-        enqueuedAt: Date.now(),
-        attempts: 0,
-      });
+      const result = await sendOrQueue(api, readerSession(readerBook, sum, end));
       if (result) {
+        if (markFinished) await finishBook(api, ub.id, null, null);
         track('session_completed', {
           format: ub.format,
           pagesRead: result.pagesRead,
@@ -241,9 +280,10 @@ export default function Reader() {
           author: ub.book.authors.join(', ') || null,
         });
         store.setResult(result);
-        router.replace('/(modals)/session-complete?finished=0' as Href);
+        router.replace(`/(modals)/session-complete?finished=${markFinished ? '1' : '0'}` as Href);
         return true;
       }
+      if (markFinished) await finishBook(api, ub.id, null, null);
       Alert.alert('Saved offline', "You're offline, so we saved this read. It'll sync, with your streak and XP, once you're back online.");
       return false;
     } catch (e: any) {
@@ -256,10 +296,31 @@ export default function Reader() {
     }
   };
 
-  const close = async () => {
-    if (saving) return;
-    if (await finish()) return;
+  const leave = async (markFinished: boolean) => {
+    if (await finish(markFinished)) return;
+    // No session to carry it (untracked, or under a minute): mark it directly,
+    // with progress at the last page.
+    if (markFinished && ub) {
+      await finishBook(api, ub.id, null, null);
+      if (readerBook?.pageLength) {
+        api.updateCurrentPage(ub.id, readerBook.pageLength).catch((e) => console.warn('[reader] progress not saved', e));
+      }
+    }
     router.back();
+  };
+
+  // Closing near the end asks once whether the book is finished.
+  const close = () => {
+    if (saving || finishing.current) return;
+    const fraction = lastLoc.current?.fraction ?? 0;
+    if (ub && ub.status !== 'finished' && fraction >= FINISH_AT) {
+      Alert.alert('Finished the book?', `You're ${Math.round(fraction * 100)}% through ${ub.book.title}.`, [
+        { text: 'Not yet', style: 'cancel', onPress: () => leave(false) },
+        { text: 'Mark finished', onPress: () => leave(true) },
+      ]);
+      return;
+    }
+    leave(false);
   };
 
   // Android's back button closes the book the same way (and saves the read).
@@ -284,6 +345,7 @@ export default function Reader() {
         style: 'destructive',
         onPress: async () => {
           read.current = null; // removing the file is not a reading session
+          await clearReadSnapshot();
           await removeEbook(userBookId);
           router.back();
         },
