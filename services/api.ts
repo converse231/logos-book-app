@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
+  Annotation,
   AiRecResult,
   BookFormat,
   BookSearchResult,
@@ -134,6 +135,10 @@ export interface QuireApi {
   setPageCount(userBookId: string, pageCount: number | null): Promise<UserBook>;
   /** In-app reader position (CFI + 0-1 fraction), so another device opens at the same place. */
   saveReadingPosition(userBookId: string, cfi: string, fraction: number): Promise<void>;
+  /** The reader's bookmarks and highlights in one book, oldest first. */
+  getAnnotations(userBookId: string): Promise<Annotation[]>;
+  addAnnotation(a: Omit<Annotation, 'id' | 'createdAt'>): Promise<Annotation>;
+  deleteAnnotation(id: string): Promise<void>;
 
   // ── Sessions ──────────────────────────────────────────────────────────────
   /** All post-session side effects (streak/XP/badges/insight/comeback) happen here.

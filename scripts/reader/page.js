@@ -10,13 +10,21 @@
 //               fraction {value}        jump to 0–1 through the book
 //               style {style}           {fg, bg, link, dark, fontSize, lineHeight,
 //                                       fontFamily | null = the publisher's}
+//               annotations {highlights: [{value, color (CSS)}], bookmarks: [cfi]}
+//               clearSelection          drop the reader's text selection
 //   page → app  ready                   script loaded, send the file
 //               opened {title, author, toc, hasPageList}
 //               relocate {cfi, fraction, tocLabel, pageLabel, sectionMinutesLeft,
-//                         loc, locTotal}
+//                         loc, locTotal, startCfi, bookmark}
+//               bookmark {cfi}          the bookmark on this page (or null), after
+//                                       the bookmark list changes
+//               selection {cfi, text}   text selected (cfi null when cleared)
+//               annotationTap {value}   a highlight was tapped
 //               tap {zone: 'middle'}    show / hide the reader chrome
 //               error {code, message}   code: 'drm' | 'open' | 'runtime'
 import 'foliate-js/view.js'
+import { Overlayer } from 'foliate-js/overlayer.js'
+import * as CFI from 'foliate-js/epubcfi.js'
 
 const post = (msg) => window.ReactNativeWebView?.postMessage(JSON.stringify(msg))
 
@@ -27,6 +35,70 @@ window.addEventListener('unhandledrejection', (e) =>
 let view = null
 let chunks = []
 let currentStyle = null
+
+// ── Bookmarks + highlights ──────────────────────────────────────────────────
+let highlights = new Map() // CFI → colour key
+let bookmarks = [] // point CFIs
+let lastRange = null // the visible page, as a range CFI
+let annotationTapAt = 0
+let hasSelection = false
+
+const collapse = (cfi, toEnd) => {
+  try { return CFI.collapse(cfi, toEnd) } catch { return null }
+}
+// The bookmark that falls on the visible page, if any.
+const bookmarkOn = (range) => {
+  if (!range || !bookmarks.length) return null
+  const a = collapse(range), b = collapse(range, true)
+  if (!a || !b) return null
+  try {
+    return bookmarks.find((x) => CFI.compare(x, a) >= 0 && CFI.compare(x, b) <= 0) ?? null
+  } catch { return null }
+}
+
+function setAnnotations({ highlights: list = [], bookmarks: marks = [] }) {
+  const next = new Map(list.map((h) => [h.value, h.color]))
+  if (view?.book) {
+    for (const value of highlights.keys())
+      if (!next.has(value)) view.deleteAnnotation({ value }).catch(() => {})
+    for (const [value, color] of next)
+      if (highlights.get(value) !== color) view.addAnnotation({ value, color }).catch(() => {})
+  }
+  highlights = next
+  bookmarks = marks
+  if (lastRange) post({ type: 'bookmark', cfi: bookmarkOn(lastRange) })
+}
+
+// A selection is reported once it settles, as a range CFI plus its text.
+function attachSelection(doc, index) {
+  let timer
+  doc.addEventListener('selectionchange', () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      const sel = doc.getSelection()
+      const picked = sel && !sel.isCollapsed ? sel.toString().replace(/\s+/g, ' ').trim() : ''
+      if (!picked) {
+        if (hasSelection) {
+          hasSelection = false
+          post({ type: 'selection', cfi: null })
+        }
+        return
+      }
+      try {
+        const cfi = view.getCFI(index, sel.getRangeAt(0))
+        hasSelection = true
+        post({ type: 'selection', cfi, text: picked.slice(0, 2000) })
+      } catch (e) {
+        console.warn('selection', e)
+      }
+    }, 350)
+  })
+}
+
+function clearSelection() {
+  for (const { doc } of view?.renderer?.getContents?.() ?? []) doc?.getSelection?.()?.removeAllRanges()
+  hasSelection = false
+}
 
 // ── Styles ─────────────────────────────────────────────────────────────────
 // Injected into every section's document. !important on colour and size only:
@@ -70,9 +142,14 @@ function attachTaps(doc) {
     const frame = doc.defaultView?.frameElement
     const x = (frame?.getBoundingClientRect().left ?? 0) + e.clientX
     const w = window.innerWidth
-    if (x < w * 0.3) view?.goLeft()
-    else if (x > w * 0.7) view?.goRight()
-    else post({ type: 'tap', zone: 'middle' })
+    // foliate's own click handler reports a tap on a highlight; wait a tick so
+    // a highlight tap doesn't also turn the page.
+    setTimeout(() => {
+      if (Date.now() - annotationTapAt < 300) return
+      if (x < w * 0.3) view?.goLeft()
+      else if (x > w * 0.7) view?.goRight()
+      else post({ type: 'tap', zone: 'middle' })
+    }, 0)
   })
 }
 
@@ -121,9 +198,27 @@ async function open({ name, cfi, style }) {
 
   view = document.createElement('foliate-view')
   document.body.append(view)
-  view.addEventListener('load', (e) => attachTaps(e.detail.doc))
+  view.addEventListener('load', (e) => {
+    attachTaps(e.detail.doc)
+    attachSelection(e.detail.doc, e.detail.index)
+  })
+  // Each section gets its own overlay as it loads; draw that section's highlights.
+  // addAnnotation resolves the section itself and skips ones not on screen.
+  view.addEventListener('create-overlay', () => {
+    for (const [value, color] of highlights) view.addAnnotation({ value, color }).catch(() => {})
+  })
+  view.addEventListener('draw-annotation', (e) => {
+    const { draw, annotation } = e.detail
+    // The app sends the colour itself (components/reader/ReaderPanels HIGHLIGHT_COLORS).
+    draw(Overlayer.highlight, { color: annotation.color })
+  })
+  view.addEventListener('show-annotation', (e) => {
+    annotationTapAt = Date.now()
+    post({ type: 'annotationTap', value: e.detail.value })
+  })
   view.addEventListener('relocate', (e) => {
     const d = e.detail
+    lastRange = d.cfi
     post({
       type: 'relocate',
       cfi: d.cfi,
@@ -136,6 +231,9 @@ async function open({ name, cfi, style }) {
       // pages read in these (lib/reader/readSession.ts).
       loc: d.location?.current ?? null,
       locTotal: d.location?.total ?? null,
+      // Where a bookmark for this page goes, and the one already here.
+      startCfi: collapse(d.cfi),
+      bookmark: bookmarkOn(d.cfi),
     })
   })
 
@@ -172,6 +270,8 @@ async function handle(m) {
     case 'goTo': view?.goTo(m.target); break
     case 'fraction': view?.goToFraction(m.value); break
     case 'style': applyStyle(m.style); break
+    case 'annotations': setAnnotations(m); break
+    case 'clearSelection': clearSelection(); break
   }
 }
 

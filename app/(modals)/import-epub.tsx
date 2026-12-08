@@ -12,26 +12,41 @@ import { SheetScaffold } from '@/components/shared/SheetScaffold';
 import { BookCover } from '@/components/shared/BookCover';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { Kicker } from '@/components/shared/Kicker';
-import { NotAnEpubError, attachEbook, pickEpubToCache } from '@/lib/reader/ebooks';
+import { NotAnEpubError, attachEbook, copyIncomingToCache, pickEpubToCache } from '@/lib/reader/ebooks';
 import { readEpubMeta, sameBook, type EpubMeta } from '@/lib/reader/epubMeta';
 import { CLASSICS, downloadClassic } from '@/lib/reader/classics';
+import { shortTitle } from '@/lib/reader/gutenberg';
 import { track } from '@/lib/analytics';
 
 type Failure = 'drm' | 'not-epub' | 'download' | 'add';
 
 // Turns an EPUB file into a book on the shelf, then opens it in the reader.
 //
-// Two ways in: "Add an EPUB" in the add-book sheet (the system file picker opens
-// straight away), and the free classics shelf (`?classic=<gutenberg id>`, which
-// downloads first). Either way the file's own title / author / ISBN decide what
-// is offered: a book already on the shelf first, then catalog matches, with a
-// search box for when the file's details are thin or wrong.
+// Three ways in: "Add an EPUB" in the add-book sheet (the system file picker
+// opens straight away), the free classics shelf or the free-books search
+// (`?classic=<gutenberg id>[&title=&author=]`,
+// which downloads first), and "Open in Quire" from another app (`?file=<uri>`).
+// Either way the file's own title / author / ISBN decide what is offered: a book
+// already on the shelf first, then catalog matches, with a search box for when
+// the file's details are thin or wrong.
 export default function ImportEpub() {
   const t = useTheme();
   const router = useRouter();
   const api = useApi();
-  const { classic } = useLocalSearchParams<{ classic?: string }>();
-  const classicBook = classic ? CLASSICS.find((c) => String(c.id) === classic) : undefined;
+  // classic: a Gutenberg id from Discover. file: an EPUB opened in Quire from
+  // another app (app/+native-intent.tsx → Home). Neither: pick a file.
+  const { classic, file: incoming, title: titleParam, author: authorParam } =
+    useLocalSearchParams<{ classic?: string; file?: string; title?: string; author?: string }>();
+  // Any Gutenberg book: one of the shelf's 22 (with its tidy short title), or a
+  // search result, which brings its own title and author.
+  const shelfClassic = classic ? CLASSICS.find((c) => String(c.id) === classic) : undefined;
+  const classicBook = classic && Number(classic) > 0
+    ? {
+        id: Number(classic),
+        title: shelfClassic?.title ?? (titleParam ? shortTitle(titleParam) : null),
+        author: shelfClassic?.author ?? authorParam ?? null,
+      }
+    : undefined;
 
   const [status, setStatus] = useState<string>(classicBook ? 'Downloading from Project Gutenberg…' : 'Opening your file…');
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -71,7 +86,11 @@ export default function ImportEpub() {
     }
     file.current = null;
     try {
-      const f = classicBook ? await downloadClassic(classicBook.id) : await pickEpubToCache();
+      const f = classicBook
+        ? await downloadClassic(classicBook.id)
+        : incoming
+        ? await copyIncomingToCache(incoming)
+        : await pickEpubToCache();
       if (!f) {
         router.back(); // picker cancelled
         return;
@@ -85,7 +104,9 @@ export default function ImportEpub() {
       }
       // A classic's file says "Frankenstein; or, The modern Prometheus" by
       // "Mary Wollstonecraft Shelley". The shelf's own short title searches better.
-      const info: EpubMeta = classicBook ? { ...m, title: classicBook.title, authors: [classicBook.author] } : m;
+      const info: EpubMeta = classicBook
+        ? { ...m, title: classicBook.title ?? m.title, authors: classicBook.author ? [classicBook.author] : m.authors }
+        : m;
       setMeta(info);
 
       const books = await api.getUserBooks().catch(() => [] as UserBook[]);
@@ -154,7 +175,7 @@ export default function ImportEpub() {
   };
 
   const close = () => router.back();
-  const title = classicBook ? 'Read a classic' : 'Add an EPUB';
+  const title = classicBook ? 'Read it free' : 'Add an EPUB';
 
   // ── Failures ──────────────────────────────────────────────────────────────
   if (failure) {
@@ -174,7 +195,7 @@ export default function ImportEpub() {
           <View style={styles.failBtn}>
             {failure === 'download' || failure === 'add' ? (
               <PrimaryButton label="Try again" onPress={failure === 'add' ? () => setFailure(null) : start} />
-            ) : failure === 'not-epub' && !classicBook ? (
+            ) : failure === 'not-epub' && !classicBook && !incoming ? (
               <PrimaryButton label="Pick another file" onPress={start} />
             ) : (
               <PrimaryButton label="Close" variant="secondary" onPress={close} />

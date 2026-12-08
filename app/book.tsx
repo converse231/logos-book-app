@@ -14,6 +14,7 @@ import { CENTER_COLUMN } from '@/theme/layout';
 import { useApi } from '@/services/ApiContext';
 import { BookFormat, BookSearchResult, ReadingStatus, UserBook } from '@/services/types';
 import { buildOwnedLookup, findOwned } from '@/lib/ownedBooks';
+import { GetThisBook } from '@/components/library/GetThisBook';
 import { track } from '@/lib/analytics';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { BookCover } from '@/components/shared/BookCover';
@@ -383,6 +384,13 @@ export default function BookPage() {
           )}
         </Reveal>
 
+        {/* Where to get it: read free if it's public domain, otherwise say so and
+            point to a library loan or a shop. Not for a book already on the shelf. */}
+        {ownedBook ? null : (
+          <Reveal index={5}>
+            <GetThisBook title={book.title} authors={book.authors} isbn13={book.isbn13} />
+          </Reveal>
+        )}
       </ScrollView>
 
       <FinishedDatePicker

@@ -40,6 +40,7 @@ import { getBookProgress } from '@/components/library/bookProgress';
 import { useLibraryStore, isLibraryFilterActive } from '@/stores/libraryStore';
 import { EASE } from '@/theme/motion';
 import { STATUS_LABEL, STATUS_SHORT } from '@/lib/readingStatus';
+import { listEbookIds } from '@/lib/reader/ebooks';
 
 type StatusTab = 'all' | ReadingStatus;
 
@@ -87,6 +88,9 @@ export default function Library() {
   const [error, setError] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // Books with an EPUB in Quire on this phone, and the chip that narrows to them.
+  const [ebookIds, setEbookIds] = useState<Set<string>>(new Set());
+  const [ebooksOnly, setEbooksOnly] = useState(false);
 
   const sort = useLibraryStore((s) => s.sort);
   const formatFilter = useLibraryStore((s) => s.formatFilter);
@@ -99,6 +103,13 @@ export default function Library() {
     useCallback(() => {
       let alive = true;
       setError(false);
+      listEbookIds()
+        .then((ids) => {
+          if (!alive) return;
+          setEbookIds(ids);
+          if (ids.size === 0) setEbooksOnly(false);
+        })
+        .catch((e) => console.warn('[library] ebook list unreadable', e));
       api.getUserBooks()
         .then((b) => alive && setBooks(b))
         .catch(() => alive && setError(true))
@@ -121,6 +132,7 @@ export default function Library() {
       if (statusTab !== 'all' && b.status !== statusTab) return false;
       if (formatFilter !== 'all' && b.format !== formatFilter) return false;
       if (favoritesOnly && !b.isFavorite) return false;
+      if (ebooksOnly && !ebookIds.has(b.id)) return false;
       if (q) {
         const hay = `${b.book.title} ${b.book.authors.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -134,7 +146,7 @@ export default function Library() {
     else if (sort === 'progress')
       list.sort((a, b) => getBookProgress(b).pct - getBookProgress(a).pct);
     return list;
-  }, [books, statusTab, query, sort, formatFilter, favoritesOnly]);
+  }, [books, statusTab, query, sort, formatFilter, favoritesOnly, ebooksOnly, ebookIds]);
 
   const goDetail = (id: string) => router.push(`/(tabs)/library/${id}` as Href);
   const shelfEmpty = books !== null && books.length === 0;
@@ -199,6 +211,23 @@ export default function Library() {
             </PressChip>
           );
         })}
+        {/* A toggle, not a status: books you can read right here. Combines with the
+            status tabs ("Reading" + "EPUB" = what you're reading in Quire). Only
+            shown once there is an EPUB to find. */}
+        {ebookIds.size > 0 ? (
+          <>
+            <View style={[styles.tabDivider, { backgroundColor: t.border }]} />
+            <PressChip
+              selected={ebooksOnly}
+              onPress={() => setEbooksOnly((v) => !v)}
+              accessibilityLabel={ebooksOnly ? 'Showing books with an EPUB in Quire. Show all' : 'Show only books with an EPUB in Quire'}
+              style={[styles.tab, styles.epubTab, { borderColor: ebooksOnly ? t.accent : t.border, backgroundColor: ebooksOnly ? t.accentMuted : 'transparent' }]}
+            >
+              <Ionicons name="tablet-portrait-outline" size={14} color={ebooksOnly ? t.accentText : t.textSec} />
+              <Text style={[styles.tabText, { color: ebooksOnly ? t.accentText : t.textSec }]}>EPUB</Text>
+            </PressChip>
+          </>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -470,6 +499,8 @@ const styles = StyleSheet.create({
   tabs: { gap: 8, paddingRight: 18, paddingLeft: 5, paddingVertical: 6 },
   tab: { paddingHorizontal: 16, minHeight: 44, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   tabText: { fontFamily: FONTS.uiSemiBold, fontSize: 13, ...NO_FONT_PAD },
+  epubTab: { flexDirection: 'row', gap: 6 },
+  tabDivider: { width: 1, height: 24, alignSelf: 'center', marginHorizontal: 2 },
 
   searchDock: { position: 'absolute', left: 18, right: 18, flexDirection: 'row', gap: 10 },
   searchBar: {

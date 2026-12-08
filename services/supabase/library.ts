@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { QuireApi } from '../api';
-import type { Book, BookFormat, BookSearchResult, ReadingStatus, Review, UserBook } from '../types';
+import type { Annotation, AnnotationKind, Book, BookFormat, BookSearchResult, HighlightColor, ReadingStatus, Review, UserBook } from '../types';
 import { supabase } from '@/lib/supabase';
 import { recommendedBooks, searchBooks as catalogSearch, enrichFromOpenLibrary, type EnsureBookInput } from '@/lib/bookSearch';
 
@@ -50,6 +50,20 @@ export function mapUserBook(r: any): UserBook {
     ebookCfi: r.ebook_cfi ?? null,
     ebookFraction: r.ebook_fraction ?? null,
     ebookPositionAt: r.ebook_position_at ?? null,
+  };
+}
+
+function mapAnnotation(r: any): Annotation {
+  return {
+    id: r.id,
+    userBookId: r.user_book_id,
+    kind: r.kind as AnnotationKind,
+    cfi: r.cfi,
+    text: r.text ?? null,
+    color: (r.color ?? 'yellow') as HighlightColor,
+    chapter: r.chapter ?? null,
+    fraction: r.fraction ?? null,
+    createdAt: r.created_at,
   };
 }
 
@@ -213,6 +227,42 @@ export const libraryApi: Partial<QuireApi> = {
       .single();
     if (error) throw error;
     return mapUserBook(data);
+  },
+
+  // ── Reader bookmarks + highlights (book_annotations, own rows only by RLS) ──
+  async getAnnotations(userBookId: string) {
+    const { data, error } = await supabase
+      .from('book_annotations')
+      .select('*')
+      .eq('user_book_id', userBookId)
+      .order('created_at', { ascending: true });
+    if (error) throw error;
+    return (data ?? []).map(mapAnnotation);
+  },
+
+  async addAnnotation(a) {
+    const uid = await requireUid();
+    const { data, error } = await supabase
+      .from('book_annotations')
+      .insert({
+        user_id: uid,
+        user_book_id: a.userBookId,
+        kind: a.kind,
+        cfi: a.cfi.slice(0, 2000),
+        text: a.text ? a.text.slice(0, 2000) : null,
+        color: a.color,
+        chapter: a.chapter ? a.chapter.slice(0, 300) : null,
+        fraction: a.fraction == null ? null : Math.max(0, Math.min(1, a.fraction)),
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapAnnotation(data);
+  },
+
+  async deleteAnnotation(id: string) {
+    const { error } = await supabase.from('book_annotations').delete().eq('id', id);
+    if (error) throw error;
   },
 
   async saveReadingPosition(userBookId: string, cfi: string, fraction: number) {

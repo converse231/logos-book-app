@@ -38,6 +38,11 @@ async function readIndex(): Promise<Index> {
 
 const writeIndex = (index: Index) => AsyncStorage.setItem(KEY, JSON.stringify(index));
 
+/** Every book with an EPUB in Quire on this phone, for the Library's EPUB filter. */
+export async function listEbookIds(): Promise<Set<string>> {
+  return new Set(Object.keys(await readIndex()));
+}
+
 /** The imported file for this book, or null (also when the file has gone missing). */
 export async function getEbook(userBookId: string): Promise<LocalEbook | null> {
   const index = await readIndex();
@@ -68,6 +73,29 @@ export async function pickEpubToCache(): Promise<File | null> {
   if (!/\.epub$/i.test(src.name)) throw new NotAnEpubError(src.name);
   const tmp = new File(Paths.cache, `import-${Date.now()}-${src.name.replace(/[^\w.-]/g, '_')}`);
   await src.copy(tmp);
+  return tmp;
+}
+
+/**
+ * An EPUB opened in Quire from another app (file:// on iOS, content:// on
+ * Android), copied into the cache like a picked file. Whether it really is an
+ * EPUB is checked when its details are read, not from the name: Android
+ * content URIs often have none.
+ */
+export async function copyIncomingToCache(uri: string): Promise<File> {
+  const base = decodeURIComponent(uri.split('/').pop() ?? '').replace(/[^\w.-]/g, '_') || 'book';
+  const name = /\.epub$/i.test(base) ? base : `${base}.epub`;
+  const src = new File(uri);
+  const tmp = new File(Paths.cache, `import-${Date.now()}-${name}`);
+  await src.copy(tmp);
+  // iOS puts "Open in" files in Documents/Inbox; don't let copies pile up there.
+  if (uri.includes('/Inbox/')) {
+    try {
+      src.delete();
+    } catch (e) {
+      console.warn('[ebooks] could not clear the Inbox copy', e);
+    }
+  }
   return tmp;
 }
 

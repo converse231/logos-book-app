@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
-  FadeIn,
   FadeInDown,
   useAnimatedStyle,
   useReducedMotion,
@@ -15,7 +15,7 @@ import { AppIcon, type IconTint } from '@/components/shared/AppIcon';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, PALETTE, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, NO_FONT_PAD, genreChip, RADIUS } from '@/theme/tokens';
-import { useContentWidth, useTabBarSpace } from '@/theme/layout';
+import { useTabBarSpace } from '@/theme/layout';
 import { useFabScroll } from '@/components/navigation/fabDock';
 import { glide, tapPulse, DURATION, EASE } from '@/theme/motion';
 import { useApi } from '@/services/ApiContext';
@@ -23,7 +23,6 @@ import { ReadingStatus, Review, UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { BookCover } from '@/components/shared/BookCover';
 import { PressBlock } from '@/components/shared/PressBlock';
-import { PressChip } from '@/components/shared/PressChip';
 import { PressRow } from '@/components/shared/PressRow';
 import { ProgressBar } from '@/components/shared/ProgressBar';
 import { Skeleton } from '@/components/shared/Skeleton';
@@ -33,16 +32,17 @@ import { plainText } from '@/lib/bookSearch';
 import { getBookProgress } from '@/components/library/bookProgress';
 import { FinishedDatePicker } from '@/components/library/FinishedDatePicker';
 import { PageCountEditor } from '@/components/library/PageCountEditor';
-import { PrimaryButton } from '@/components/shared/PrimaryButton';
+import { Card } from '@/components/shared/Card';
+import { SectionHeader } from '@/components/shared/SectionHeader';
+import { GetThisBook } from '@/components/library/GetThisBook';
 import { NotAnEpubError, getEbook, importEbook } from '@/lib/reader/ebooks';
 import { Reveal } from '@/components/shared/Reveal';
 import { extremeRatingPrompt } from '@/lib/ratingPrompt';
 import { formatStars, ratingLabel } from '@/lib/ratingLabels';
-import { STATUS_SHORT } from '@/lib/readingStatus';
+import { STATUS_LABEL, STATUS_SHORT } from '@/lib/readingStatus';
 import { HeaderIconButton, HEADER_BUTTON } from '@/components/shared/ScreenHeader';
 
-// A curated set of tinted genre pill colours (bg + fg). Rotates by index so
-// consecutive genres always get different hues without needing a genre→colour map.
+// The shelf statuses, in the order a book moves through them.
 const STATUSES: { key: ReadingStatus; label: string }[] = [
   { key: 'want', label: STATUS_SHORT.want },
   { key: 'tbr', label: STATUS_SHORT.tbr },
@@ -51,11 +51,16 @@ const STATUSES: { key: ReadingStatus; label: string }[] = [
   { key: 'dnf', label: STATUS_SHORT.dnf },
 ];
 
-type Tab = 'about' | 'reviews';
-
-// Book detail (blueprint Section 3). Reads user_book + reviews + catalog metadata.
-// Editorial hero, a session CTA, shelf status, format-aware progress, and
-// About / Reviews tabs surfacing the full books-table data.
+// Book detail (blueprint Section 3), redesigned 2026-12-09. One scroll, in the
+// order a reader uses it:
+//   1. which book — cover beside title, author, one facts line, the rating;
+//   2. your copy — shelf status (one button → a sheet), where you are, and the
+//      ONE thing to do next (open the EPUB if it's in Quire, else time a session;
+//      the reading report once it's finished);
+//   3. your rating — stars, and the only "write a review" link;
+//   4. about — the blurb and plain label/value details;
+//   5. reviews — the first three, then "show all".
+// The rare and the destructive (remove from library) live in the … menu.
 export default function BookDetail() {
   const { userBookId } = useLocalSearchParams<{ userBookId: string }>();
   const t = useTheme();
@@ -65,9 +70,6 @@ export default function BookDetail() {
   const tabSpace = useTabBarSpace();
   const fabScroll = useFabScroll();
   const reduce = useReducedMotion();
-  // Hero cover is sized off the centred reading column, so a tablet gets the
-  // designed 210dp cover rather than a 460dp one.
-  const width = useContentWidth();
 
   const [ub, setUb] = useState<UserBook | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -76,7 +78,11 @@ export default function BookDetail() {
   const [favorite, setFavorite] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
-  const [tab, setTab] = useState<Tab>('about');
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [showAllReviews, setShowAllReviews] = useState(false);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  // Where the Reviews section starts, for the rating link in the hero.
+  const reviewsY = useRef(0);
   const [error, setError] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -130,14 +136,13 @@ export default function BookDetail() {
   if (!ub) {
     return (
       <ScreenBackground>
-        <BookDetailSkeleton topInset={insets.top + 6} coverW={Math.min(210, width * 0.56)} />
+        <BookDetailSkeleton topInset={insets.top + 6} />
       </ScreenBackground>
     );
   }
 
   const { book, format, status } = ub;
   const prog = getBookProgress(ub);
-  const coverW = Math.min(210, width * 0.56);
 
   const setStatus = async (next: ReadingStatus) => {
     if (next === status || savingStatus) return;
@@ -198,9 +203,6 @@ export default function BookDetail() {
   const length = lengthLabel(ub);
   const ratingCount = reviews.length;
   const ratingAvg = ratingCount > 0 ? reviews.reduce((s, r) => s + r.rating, 0) / ratingCount : 0;
-  // Genre deliberately NOT repeated here — it already has its own chip below, and
-  // the same word twice in three lines is the kind of thing that reads as clutter.
-  const meta = [length].filter(Boolean) as string[];
   const blurb = plainText(book.description);
 
   const startSession = () => router.push(`/session/${ub.id}` as Href);
@@ -302,26 +304,41 @@ export default function BookDetail() {
     }
   };
 
-  // Short values become compact half-tiles; long ones (publisher, ISBN) get a
-  // full-width tile so nothing truncates. Genres live in the chips above.
-  const compactDetails: DetailItem[] = [
-    book.publishedYear ? { icon: 'calendar-outline', label: 'Published', value: String(book.publishedYear) } : null,
-    // Page length is editable (an edition's real count, or where the story ends);
-    // audiobook length stays read-only.
+  // Plain facts as label / value rows. Length is editable (an edition's real
+  // count, or where the story ends); an audiobook's length stays read-only.
+  const details: DetailRow[] = [
+    book.publishedYear ? { label: 'Published', value: String(book.publishedYear) } : null,
     format !== 'audiobook'
-      ? { icon: 'reader-outline', label: 'Length', value: length ?? 'Not set', onPress: () => setLengthOpen(true) }
-      : length ? { icon: 'time-outline', label: 'Length', value: length } : null,
-    { icon: formatIcon(format), label: 'Format', value: formatLabel(format) },
-    book.language ? { icon: 'globe-outline', label: 'Language', value: languageLabel(book.language) } : null,
-  ].filter(Boolean) as DetailItem[];
-  const wideDetails: DetailItem[] = [
-    book.publisher ? { icon: 'business-outline', label: 'Publisher', value: book.publisher } : null,
-    book.isbn13 ? { icon: 'barcode-outline', label: 'ISBN', value: book.isbn13 } : null,
-  ].filter(Boolean) as DetailItem[];
+      ? { label: 'Length', value: length ?? 'Not set', onPress: () => setLengthOpen(true) }
+      : length ? { label: 'Length', value: length } : null,
+    { label: 'Format', value: formatLabel(format) },
+    book.language ? { label: 'Language', value: languageLabel(book.language) } : null,
+    book.publisher ? { label: 'Publisher', value: book.publisher } : null,
+    book.isbn13 ? { label: 'ISBN', value: book.isbn13 } : null,
+  ].filter(Boolean) as DetailRow[];
+
+  // One line of facts under the author, instead of a row of tiles.
+  const facts = [book.publishedYear ? String(book.publishedYear) : null, length, formatLabel(format)].filter(Boolean).join(' · ');
+
+  const written = reviews.filter((r) => r.body?.trim());
+  const shownReviews = showAllReviews ? written : written.slice(0, 3);
+  const showProgress = (status === 'reading' || status === 'dnf') && prog.max > 0;
+  const mainLabel = status === 'reading' ? 'Continue reading' : status === 'dnf' ? 'Pick it back up' : 'Start reading';
+
+  // The overflow menu: the rare and the destructive, out of the reading path.
+  const openMore = () => {
+    Haptics.selectionAsync();
+    Alert.alert(book.title, undefined, [
+      ...(hasEbook ? [{ text: 'Time a session instead', onPress: startSession }] : []),
+      { text: 'Remove from library…', style: 'destructive' as const, onPress: removeFromLibrary },
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  };
 
   return (
     <ScreenBackground>
       <ScrollView {...fabScroll}
+        ref={scrollRef}
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
       >
@@ -329,18 +346,6 @@ export default function BookDetail() {
         <View style={styles.topBar}>
           <RoundBtn icon="chevron-back" label="Back" onPress={() => router.navigate('/(tabs)/library' as Href)} t={t} />
           <View style={styles.topRight}>
-            {/* Only a finished book has a story about how it was read. */}
-            {status === 'finished' ? (
-              <RoundBtn
-                icon="bar-chart"
-                tint="accent"
-                label="See the reading report for this book"
-                onPress={() =>
-                  router.push(`/book-report?userBookId=${encodeURIComponent(ub.id)}` as Href)
-                }
-                t={t}
-              />
-            ) : null}
             <RoundBtn
               icon={favorite ? 'heart' : 'heart-outline'}
               label={favorite ? 'Remove from favorites' : 'Add to favorites'}
@@ -358,135 +363,62 @@ export default function BookDetail() {
               }}
               t={t}
             />
+            <RoundBtn icon="ellipsis-horizontal" label="More options" onPress={openMore} t={t} />
           </View>
         </View>
 
-        {/* Hero */}
+        {/* 1 — Which book. Cover beside the title, so you know what you're
+            looking at before anything asks you to act. */}
         <Reveal index={0}>
           <View style={styles.hero}>
             <View style={styles.coverShadow}>
-              <BookCover url={book.coverUrl} title={book.title} format={format} showFormatBadge width={coverW} />
+              <BookCover url={book.coverUrl} title={book.title} format={format} showFormatBadge width={HERO_COVER} />
+            </View>
+            <View style={styles.heroText}>
+              {ub.seriesName ? (
+                <Text style={[styles.series, { color: t.textSec }]} numberOfLines={1}>
+                  {ub.seriesName.toUpperCase()}{ub.seriesNumber ? ` · BOOK ${ub.seriesNumber}` : ''}
+                </Text>
+              ) : null}
+              <Text style={[styles.title, { color: t.text }]} numberOfLines={4} accessibilityRole="header">{book.title}</Text>
+              {book.subtitle ? (
+                <Text style={[styles.subtitle, { color: t.textSec }]} numberOfLines={2}>{book.subtitle}</Text>
+              ) : null}
+              {book.authors[0] ? (
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    router.push(`/author?name=${encodeURIComponent(book.authors[0])}` as Href);
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="link"
+                  accessibilityLabel={`About ${book.authors[0]} and their other books`}
+                  style={({ pressed }) => [styles.authorLink, pressed && { opacity: 0.6 }]}
+                >
+                  <Text style={[styles.author, { color: t.accentText }]} numberOfLines={2}>{book.authors.join(', ')}</Text>
+                  <Ionicons name="chevron-forward" size={13} color={t.accentText} />
+                </Pressable>
+              ) : null}
+              {facts ? <Text style={[styles.facts, { color: t.textSec }]} numberOfLines={2}>{facts}</Text> : null}
+              {ratingCount > 0 ? (
+                <Pressable
+                  onPress={() => scrollRef.current?.scrollTo({ y: Math.max(0, reviewsY.current - 12), animated: !reduce })}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Rated ${ratingAvg.toFixed(1)} by ${ratingCount} readers. Go to reviews`}
+                  style={({ pressed }) => [styles.ratingLink, pressed && { opacity: 0.6 }]}
+                >
+                  <AppIcon name="star" tint="gold" size={14} />
+                  <Text style={[styles.ratingLinkText, { color: t.text }]}>{ratingAvg.toFixed(1)}</Text>
+                  <Text style={[styles.ratingLinkCount, { color: t.textSec }]}>· {ratingCount} {ratingCount === 1 ? 'review' : 'reviews'}</Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         </Reveal>
 
-        {/* Primary action */}
-        <Reveal index={1}>
-          {status !== 'finished' ? (
-            <CTAButton
-              label={status === 'reading' ? 'Continue reading' : 'Start a session'}
-              icon="play"
-              onPress={startSession}
-            />
-          ) : (
-            // One row, not two. This used to be a static "Finished today" banner
-            // with a separate editable "Finished Aug 2026" row further down the
-            // page — the same fact stated twice, one of them actionable. Now the
-            // banner IS the control.
-            <PressRow
-              onPress={() => setDatePickerOpen(true)}
-              accessibilityLabel={`Finished ${ub.finishedAt ? monthYearLabel(ub.finishedAt) : ''}. Edit finish date`}
-              tint={[t.accentMuted, t.bgTer]}
-              containerStyle={styles.bannerWrap}
-              style={styles.finishedRow}
-            >
-              <Ionicons name="checkmark-circle" size={20} color={t.accentText} />
-              <Text style={[styles.finishedText, { color: t.accentText }]}>
-                Finished{ub.finishedAt ? ` ${monthYearLabel(ub.finishedAt)}` : ''}
-              </Text>
-              <Ionicons name="pencil" size={14} color={t.accentText} />
-            </PressRow>
-          )}
-
-        </Reveal>
-
-        {/* Read the EPUB in the app. Not for audiobooks. */}
-        {format !== 'audiobook' ? (
-          <Reveal index={1}>
-            <View style={styles.readerBlock}>
-              <PrimaryButton
-                label={hasEbook ? 'Read in Quire' : 'Import an EPUB'}
-                icon="book"
-                variant="secondary"
-                size="md"
-                onPress={openReader}
-                accessibilityLabel={hasEbook ? 'Read this book in Quire' : 'Import an EPUB file to read in Quire'}
-              />
-              {hasEbook ? null : (
-                <Text style={[styles.readerNote, { color: t.textTer }]}>
-                  DRM-free EPUB files only. Kindle and Apple Books purchases can’t be opened.
-                </Text>
-              )}
-            </View>
-          </Reveal>
-        ) : null}
-
-        {/* Identity */}
-        <View>
-          <View style={styles.identity}>
-            {meta.length > 0 ? (
-              <View style={styles.metaRow}>
-                {meta.map((m, i) => (
-                  <View key={m} style={styles.metaItem}>
-                    <Text style={[styles.metaText, { color: t.textSec }]}>{m}</Text>
-                    {i < meta.length - 1 ? <View style={[styles.metaDot, { backgroundColor: t.textTer }]} /> : null}
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            <Text style={[styles.title, { color: t.text }]}>{book.title}</Text>
-            {book.subtitle ? (
-              <Text style={[styles.subtitle, { color: t.textSec }]} numberOfLines={2}>
-                {book.subtitle}
-              </Text>
-            ) : null}
-            {book.authors[0] ? (
-              <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  router.push(`/author?name=${encodeURIComponent(book.authors[0])}` as Href);
-                }}
-                hitSlop={8}
-                accessibilityRole="link"
-                accessibilityLabel={`About ${book.authors[0]} and their other books`}
-                style={({ pressed }) => [styles.authorLink, pressed && { opacity: 0.6 }]}
-              >
-                <Text style={[styles.author, { color: t.accentText }]} numberOfLines={2}>
-                  {book.authors.join(', ')}
-                </Text>
-                <Ionicons name="chevron-forward" size={14} color={t.accentText} />
-              </Pressable>
-            ) : null}
-            {ub.seriesName ? (
-              <Text style={[styles.series, { color: t.textTer }]}>
-                {ub.seriesName}
-                {ub.seriesNumber ? ` · Book ${ub.seriesNumber}` : ''}
-              </Text>
-            ) : null}
-          </View>
-        </View>
-
-        {/* Chips: rating + genres */}
-        <View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.chipScroll}
-            contentContainerStyle={styles.chipRow}
-          >
-            {ratingCount > 0 ? (
-              <Pressable
-                onPress={() => setTab('reviews')}
-                accessibilityRole="button"
-                accessibilityLabel={`Rated ${ratingAvg.toFixed(1)} from ${ratingCount} reviews`}
-                style={[styles.chip, { backgroundColor: 'rgba(255,197,61,0.14)' }]}
-              >
-                <AppIcon name="star" tint="gold" size={14} />
-                <Text style={[styles.chipText, { color: t.gold }]}>
-                  {ratingAvg.toFixed(1)} ({ratingCount})
-                </Text>
-              </Pressable>
-            ) : null}
+        {book.genres.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chipRow}>
             {book.genres.map((g, i) => {
               const { bg, fg } = genreChip(i, t.mode);
               return (
@@ -496,41 +428,128 @@ export default function BookDetail() {
               );
             })}
           </ScrollView>
-        </View>
+        ) : null}
 
-        {/* Your rating — quick, words-optional. A written review is a separate step.
-            No card around it any more: a bordered box with the stars crammed left
-            and a small link right left a dead gutter down the middle. Centred and
-            full-width, the stars are the widest thing on the row and the button
-            below actually reads as the next step. */}
-        <View>
+        {/* 2 — Your copy: where it sits on your shelf, where you are in it, and
+            the one thing to do next. */}
+        <Reveal index={1}>
+          <Card>
+            <View style={styles.copyHead}>
+              <Pressable
+                onPress={() => { Haptics.selectionAsync(); setStatusOpen(true); }}
+                disabled={!!savingStatus}
+                accessibilityRole="button"
+                accessibilityLabel={`Shelf: ${STATUS_LABEL[status]}. Change`}
+                style={({ pressed }) => [styles.statusBtn, { borderColor: t.border, backgroundColor: t.bgTer }, pressed && { opacity: 0.7 }]}
+              >
+                {savingStatus ? (
+                  <ActivityIndicator size="small" color={t.accentText} />
+                ) : (
+                  <Text style={[styles.statusBtnText, { color: t.text }]}>{STATUS_LABEL[status]}</Text>
+                )}
+                <Ionicons name="chevron-down" size={15} color={t.textSec} />
+              </Pressable>
+              {status === 'finished' ? (
+                <Pressable
+                  onPress={() => setDatePickerOpen(true)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Finished ${ub.finishedAt ? monthYearLabel(ub.finishedAt) : ''}. Edit finish date`}
+                  style={({ pressed }) => [styles.finishedDate, pressed && { opacity: 0.6 }]}
+                >
+                  <Text style={[styles.finishedDateText, { color: t.textSec }]}>
+                    {ub.finishedAt ? monthYearLabel(ub.finishedAt) : 'Add date'}
+                  </Text>
+                  <Ionicons name="pencil" size={12} color={t.textTer} />
+                </Pressable>
+              ) : hasEbook ? (
+                <View style={styles.inQuire}>
+                  <Ionicons name="tablet-portrait-outline" size={13} color={t.accentText} />
+                  <Text style={[styles.inQuireText, { color: t.accentText }]}>IN QUIRE</Text>
+                </View>
+              ) : null}
+            </View>
+
+            {showProgress ? (
+              <View style={styles.progressBlock}>
+                <ProgressBar value={prog.pct} max={1} height={8} animateOnMount={false} />
+                <View style={styles.progressRow}>
+                  <Text style={[styles.progressText, { color: t.textSec }]}>
+                    {prog.isAudio
+                      ? `${Math.round(prog.value)} of ${Math.round(prog.max)} min`
+                      : `Page ${prog.value} of ${prog.max}`}
+                  </Text>
+                  <Text style={[styles.progressPct, { color: t.text }]}>{Math.round(prog.pct * 100)}%</Text>
+                </View>
+              </View>
+            ) : null}
+
+            {status === 'finished' ? (
+              // Finished: the story of how it was read is the thing to do here.
+              <PressBlock
+                onPress={() => router.push(`/book-report?userBookId=${encodeURIComponent(ub.id)}` as Href)}
+                accessibilityLabel="See the reading report for this book"
+                style={[styles.secondaryBlock, { backgroundColor: t.bgSec, borderColor: t.border }]}
+              >
+                <AppIcon name="bar-chart" tint="accent" size={18} />
+                <Text style={[styles.secondaryBlockText, { color: t.text }]}>SEE YOUR READING REPORT</Text>
+              </PressBlock>
+            ) : (
+              // With the EPUB in Quire, reading means opening it; the timer for a
+              // paper copy stays one tap away in the … menu and the row below.
+              <CTAButton label={mainLabel} icon={hasEbook ? 'book' : 'play'} onPress={hasEbook ? openReader : startSession} />
+            )}
+
+            {format !== 'audiobook' ? (
+              hasEbook ? (
+                status === 'finished' ? (
+                  <QuietRow icon="book-outline" label="Open the EPUB" onPress={openReader} t={t} />
+                ) : (
+                  <QuietRow icon="timer-outline" label="Reading a paper copy? Time a session" onPress={startSession} t={t} />
+                )
+              ) : (
+                <QuietRow
+                  icon="document-text-outline"
+                  label="Read it here: import an EPUB"
+                  sub="DRM-free files only. Kindle and Apple Books purchases can’t be opened."
+                  onPress={openReader}
+                  t={t}
+                />
+              )
+            ) : null}
+          </Card>
+        </Reveal>
+
+        {/* On the Wishlist (wanted, not owned): where to get a copy. */}
+        {status === 'want' && !hasEbook ? (
+          <GetThisBook title={book.title} authors={book.authors} isbn13={book.isbn13} />
+        ) : null}
+
+        {/* 3 — Your rating. Quick and words-optional; the review is one link. */}
+        <Reveal index={2}>
           <View style={styles.rateBlock}>
             <Text style={[styles.sectionLabel, { color: t.textSec }]}>YOUR RATING</Text>
-            <StarRating value={myRating} onChange={rateBook} allowHalf size={34} />
-            <Text style={[styles.rateHint, { color: myRating > 0 ? t.text : t.textTer }]}>
-              {savingRating
-                ? 'Saving…'
-                : myRating > 0
-                ? `${formatStars(myRating)} · ${ratingLabel(myRating)}`
-                : 'Tap a star to rate'}
-            </Text>
-            {/* Secondary on purpose: 'Continue reading' is this screen's one primary.
-                Two identical coral blocks stacked read as two equal choices. */}
-            <PressBlock
-              onPress={writeReview}
-              accessibilityLabel={myReview?.body ? 'Edit your written review' : 'Write a review'}
-              containerStyle={styles.reviewBtnWrap}
-              style={[styles.reviewBtn, { backgroundColor: t.bgSec, borderColor: t.border }]}
-            >
-              <Ionicons name="create-outline" size={18} color={t.text} />
-              <Text style={[styles.reviewBtnText, { color: t.text }]}>{myReview?.body ? 'EDIT REVIEW' : 'WRITE A REVIEW'}</Text>
-            </PressBlock>
+            <StarRating value={myRating} onChange={rateBook} allowHalf size={32} />
+            <View style={styles.rateFoot}>
+              <Text style={[styles.rateHint, { color: myRating > 0 ? t.text : t.textTer }]}>
+                {savingRating ? 'Saving…' : myRating > 0 ? `${formatStars(myRating)} · ${ratingLabel(myRating)}` : 'Tap a star to rate'}
+              </Text>
+              <Pressable
+                onPress={writeReview}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={myReview?.body ? 'Edit your written review' : 'Write a review'}
+                style={({ pressed }) => [styles.reviewLink, pressed && { opacity: 0.6 }]}
+              >
+                <Ionicons name="create-outline" size={15} color={t.accentText} />
+                <Text style={[styles.reviewLinkText, { color: t.accentText }]}>{myReview?.body ? 'Edit review' : 'Write a review'}</Text>
+              </Pressable>
+            </View>
           </View>
-        </View>
+        </Reveal>
 
         {/* A 1★ or 5★ is a strong opinion, and the seconds right after giving it are
-            the only ones where someone wants to explain it. Slides in rather than
-            pops — the stars already celebrated. */}
+            the only ones where someone wants to explain it. */}
         {ratingPrompt ? (
           <Animated.View key={ratingPrompt.title} entering={reduce ? undefined : FadeInDown.duration(280).easing(EASE.out)}>
             <PressRow
@@ -550,185 +569,91 @@ export default function BookDetail() {
           </Animated.View>
         ) : null}
 
-        {/* Loved it — surface more by the same author on a high rating. */}
+        {/* Loved it: more by the same author on a high rating. */}
         {myRating >= 4.5 && book.authors[0] && !ratingPrompt ? (
-          <View>
-            <PressRow
-              onPress={() => router.push(`/author?name=${encodeURIComponent(book.authors[0])}` as Href)}
-              accessibilityLabel={`See more books by ${book.authors[0]}`}
-              tint={[t.accentMuted, t.bgTer]}
-              containerStyle={styles.bannerWrap}
-              style={styles.authorBanner}
-            >
-              <AppIcon name="sparkles" tint="accent" size={18} />
-              <Text style={[styles.authorBannerText, { color: t.accentText }]} numberOfLines={1}>
-                Loved it? More by {book.authors[0]}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={t.accentText} />
-            </PressRow>
-          </View>
+          <PressRow
+            onPress={() => router.push(`/author?name=${encodeURIComponent(book.authors[0])}` as Href)}
+            accessibilityLabel={`See more books by ${book.authors[0]}`}
+            tint={[t.accentMuted, t.bgTer]}
+            containerStyle={styles.bannerWrap}
+            style={styles.authorBanner}
+          >
+            <AppIcon name="sparkles" tint="accent" size={18} />
+            <Text style={[styles.authorBannerText, { color: t.accentText }]} numberOfLines={1}>
+              Loved it? More by {book.authors[0]}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color={t.accentText} />
+          </PressRow>
         ) : null}
 
-        {/* Shelf status. Five pills across a phone gave every one of them about
-            60dp and clipped "Finished" — so they wrap to a three-column grid, with
-            maxWidth stopping the second row's two from stretching to double width. */}
-        <View>
-          <Text style={[styles.sectionLabel, styles.shelfLabel, { color: t.textSec }]}>SHELF</Text>
-          <View style={styles.statusRow}>
-            {STATUSES.map((s) => {
-              const active = s.key === status;
-              return (
-                <PressChip
-                  key={s.key}
-                  selected={active}
-                  onPress={() => setStatus(s.key)}
-                  accessibilityLabel={s.label}
-                  containerStyle={styles.statusCell}
-                  style={[
-                    styles.statusPill,
-                    { borderColor: active ? t.accent : t.border, backgroundColor: active ? t.accentMuted : 'transparent' },
-                  ]}
-                >
-                  {savingStatus === s.key ? (
-                    <ActivityIndicator size="small" color={t.accentText} />
-                  ) : (
-                    <Text style={[styles.statusText, { color: active ? t.accentText : t.textSec }]} numberOfLines={1}>{s.label}</Text>
-                  )}
-                </PressChip>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Progress */}
-        {(status === 'reading' || status === 'dnf') && prog.max > 0 ? (
-          <View>
-            <View style={styles.progressBlock}>
-              <ProgressBar value={prog.pct} max={1} height={8} animateOnMount={false} />
-              <Text style={[styles.progressText, { color: t.textTer }]}>
-                {prog.isAudio
-                  ? `${Math.round(prog.value)} of ${Math.round(prog.max)} min · ${Math.round(prog.pct * 100)}%`
-                  : `Page ${prog.value} of ${prog.max} · ${Math.round(prog.pct * 100)}%`}
-              </Text>
-            </View>
-          </View>
-        ) : null}
-
-        {/* Tabs */}
-        <View>
-          <View style={styles.tabs}>
-            {(['about', 'reviews'] as Tab[]).map((key) => {
-              const active = key === tab;
-              return (
-                <Pressable
-                  key={key}
-                  onPress={() => setTab(key)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  style={({ pressed }) => [styles.tab, { borderBottomColor: active ? t.accent : 'transparent' }, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={[styles.tabText, { color: active ? t.text : t.textSec }]}>
-                    {key === 'about' ? 'About' : `Reviews${ratingCount ? ` (${ratingCount})` : ''}`}
-                  </Text>
+        {/* 4 — About */}
+        <View style={styles.section}>
+          <SectionHeader title="About this book" />
+          {blurb ? (
+            <View style={styles.blurbBlock}>
+              <Text style={[styles.body, { color: t.text }]} numberOfLines={descExpanded ? undefined : 5}>{blurb}</Text>
+              {blurb.length > 220 ? (
+                <Pressable onPress={() => setDescExpanded((v) => !v)} hitSlop={6} accessibilityRole="button">
+                  <Text style={[styles.moreLink, { color: t.accentText }]}>{descExpanded ? 'Show less' : 'Show more'}</Text>
                 </Pressable>
-              );
-            })}
-          </View>
+              ) : null}
+            </View>
+          ) : null}
+          <DetailRows rows={details} t={t} />
         </View>
 
-        {/* Tab content */}
-        {/* Keyed on the tab: a short crossfade instead of the body (and page
-            height) swapping in one frame. */}
-        <Animated.View key={tab} entering={reduce ? undefined : FadeIn.duration(180).easing(EASE.out)}>
-        {tab === 'about' ? (
-          <View style={styles.tabBody}>
-            {blurb ? (
-              <>
-                <Text style={[styles.body, { color: t.text }]} numberOfLines={descExpanded ? undefined : 5}>
-                  {blurb}
+        {/* 5 — Reviews */}
+        <View style={styles.section} onLayout={(e) => { reviewsY.current = e.nativeEvent.layout.y; }}>
+          <SectionHeader title="Reviews" />
+          {ratingCount > 0 ? (
+            <View style={styles.ratingSummary}>
+              <Text style={[styles.ratingBig, { color: t.text }]}>{ratingAvg.toFixed(1)}</Text>
+              <View style={styles.ratingSummaryInfo}>
+                <StarRating value={ratingAvg} size={16} />
+                <Text style={[styles.ratingCount, { color: t.textSec }]}>
+                  {ratingCount} {ratingCount === 1 ? 'rating' : 'ratings'} · {written.length} written
                 </Text>
-                {blurb.length > 220 ? (
-                  <Pressable onPress={() => setDescExpanded((v) => !v)} hitSlop={6} accessibilityRole="button">
-                    <Text style={[styles.moreLink, { color: t.accentText }]}>{descExpanded ? 'Show less' : 'Show more'}</Text>
-                  </Pressable>
-                ) : null}
-              </>
-            ) : null}
-
-            <View style={styles.detailWrap}>
-              <View style={styles.detailGrid}>
-                {compactDetails.map((d) => (
-                  <DetailTile key={d.label} icon={d.icon} label={d.label} value={d.value} onPress={d.onPress} t={t} />
-                ))}
               </View>
-              {wideDetails.map((d) => (
-                <DetailTile key={d.label} icon={d.icon} label={d.label} value={d.value} t={t} wide />
-              ))}
             </View>
+          ) : (
+            <Text style={[styles.noReviews, { color: t.textSec }]}>No reviews yet. Rate it above to be the first.</Text>
+          )}
 
-            {/* Destructive: remove this book from the shelf (confirm dialog). */}
+          {shownReviews.map((r) => (
+            <ReviewRow
+              key={r.id}
+              review={r}
+              isMine={r.userId === selfId}
+              revealed={revealed.has(r.id)}
+              onReveal={() => setRevealed((s) => new Set(s).add(r.id))}
+              onShare={() => shareReview(r)}
+              onReport={() => reportReview(r)}
+              t={t}
+            />
+          ))}
+
+          {written.length > shownReviews.length ? (
             <Pressable
-              onPress={removeFromLibrary}
-              disabled={removing}
+              onPress={() => setShowAllReviews(true)}
               accessibilityRole="button"
-              accessibilityLabel="Remove from library"
-              style={[styles.removeBtn, { borderColor: t.danger, opacity: removing ? 0.6 : 1 }]}
+              style={({ pressed }) => [styles.showAll, { borderColor: t.border }, pressed && { opacity: 0.7 }]}
             >
-              {removing ? (
-                <ActivityIndicator size="small" color={t.danger} />
-              ) : (
-                <>
-                  <AppIcon name="trash" tint="danger" size={18} />
-                  <Text style={[styles.removeText, { color: t.danger }]}>Remove from library</Text>
-                </>
-              )}
+              <Text style={[styles.showAllText, { color: t.text }]}>Show all {written.length} reviews</Text>
             </Pressable>
-          </View>
-        ) : (
-          <View style={styles.tabBody}>
-            {ratingCount > 0 ? (
-              <View style={[styles.ratingSummary, { borderBottomColor: t.border }]}>
-                <Text style={[styles.ratingBig, { color: t.text }]}>{ratingAvg.toFixed(1)}</Text>
-                <View style={styles.ratingSummaryInfo}>
-                  <StarRating value={ratingAvg} size={16} />
-                  <Text style={[styles.ratingCount, { color: t.textSec }]}>
-                    {ratingCount} {ratingCount === 1 ? 'review' : 'reviews'}
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              <Text style={[styles.noReviews, { color: t.textSec }]}>
-                No reviews yet. Be the first to share what you thought.
-              </Text>
-            )}
-
-            {reviews.filter((r) => r.body?.trim()).map((r) => (
-              <ReviewRow
-                key={r.id}
-                review={r}
-                isMine={r.userId === selfId}
-                revealed={revealed.has(r.id)}
-                onReveal={() => setRevealed((s) => new Set(s).add(r.id))}
-                onShare={() => shareReview(r)}
-                onReport={() => reportReview(r)}
-                t={t}
-              />
-            ))}
-
-            <Pressable
-              onPress={writeReview}
-              accessibilityRole="button"
-              accessibilityLabel={myReview?.body ? 'Edit your review' : 'Write a review'}
-              style={[styles.writeBtn, { borderColor: t.border }]}
-            >
-              <Ionicons name="create-outline" size={18} color={t.text} />
-              <Text style={[styles.writeText, { color: t.text }]}>{myReview?.body ? 'Edit your review' : 'Write a review'}</Text>
-            </Pressable>
-          </View>
-        )}
-        </Animated.View>
+          ) : null}
+        </View>
       </ScrollView>
 
+      <StatusSheet
+        visible={statusOpen}
+        current={status}
+        onClose={() => setStatusOpen(false)}
+        onPick={(s) => {
+          setStatusOpen(false);
+          setStatus(s);
+        }}
+        t={t}
+      />
       <FinishedDatePicker
         visible={datePickerOpen}
         initialISO={ub.finishedAt}
@@ -754,7 +679,9 @@ export default function BookDetail() {
   );
 }
 
-// "Mon YYYY" for the finish-date row (e.g. "Mar 2026").
+const HERO_COVER = 118;
+
+// "Mon YYYY" for the finish date (e.g. "Mar 2026").
 function monthYearLabel(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
@@ -762,9 +689,8 @@ function monthYearLabel(iso: string): string {
 
 // ── Module-level pieces (stable identity → no remount/replay on re-render) ──
 
-
-// Layout-shaped placeholder mirroring the detail hero, CTA, title, chips, tabs.
-function BookDetailSkeleton({ topInset, coverW }: { topInset: number; coverW: number }) {
+// Layout-shaped placeholder: cover beside the title, then the copy card.
+function BookDetailSkeleton({ topInset }: { topInset: number }) {
   return (
     <ScrollView
       contentContainerStyle={[styles.content, { paddingTop: topInset, paddingBottom: 36 }]}
@@ -773,28 +699,69 @@ function BookDetailSkeleton({ topInset, coverW }: { topInset: number; coverW: nu
     >
       <View style={styles.topBar}>
         <Skeleton width={42} height={42} radius={14} />
-        <Skeleton width={42} height={42} radius={14} />
+        <Skeleton width={92} height={42} radius={14} />
       </View>
-      <View style={styles.skelHero}>
-        <Skeleton width={coverW} height={coverW / 0.66} radius={14} />
+      <View style={styles.hero}>
+        <Skeleton width={HERO_COVER} height={HERO_COVER / 0.66} radius={10} />
+        <View style={[styles.heroText, styles.skelText]}>
+          <Skeleton width="90%" height={24} />
+          <Skeleton width="60%" height={24} />
+          <Skeleton width="50%" height={15} />
+          <Skeleton width="70%" height={13} />
+        </View>
       </View>
-      <Skeleton width="100%" height={56} radius={14} />
-      <View style={styles.skelIdentity}>
-        <Skeleton width={120} height={13} />
-        <Skeleton width={240} height={28} />
-        <Skeleton width={160} height={15} />
-      </View>
-      <View style={styles.skelChips}>
-        <Skeleton width={90} height={34} radius={14} />
-        <Skeleton width={120} height={34} radius={14} />
-        <Skeleton width={80} height={34} radius={14} />
-      </View>
-      <View style={styles.statusRow}>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} width="18%" height={42} radius={14} />
-        ))}
-      </View>
+      <Skeleton width="100%" height={170} radius={20} />
+      <Skeleton width="100%" height={90} radius={14} />
     </ScrollView>
+  );
+}
+
+// Every shelf status, with what it means, so the choice is clear without
+// knowing Quire's vocabulary (Wishlist vs To be read is the one people trip on).
+const STATUS_HELP: Record<ReadingStatus, string> = {
+  want: 'You want it, but don’t own it yet',
+  tbr: 'You own it and haven’t started',
+  reading: 'You’re reading it now',
+  finished: 'Asks when you finished, for your stats',
+  dnf: 'You’ve set it aside',
+};
+
+function StatusSheet({ visible, current, onClose, onPick, t }: {
+  visible: boolean;
+  current: ReadingStatus;
+  onClose: () => void;
+  onPick: (s: ReadingStatus) => void;
+  t: ReturnType<typeof useTheme>;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={[styles.sheetScrim, { backgroundColor: t.scrim }]}>
+        {/* The scrim is a SIBLING of the sheet, so VoiceOver can reach every option. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+        <View style={[styles.sheet, { backgroundColor: t.bg, borderColor: t.border, paddingBottom: insets.bottom + 14 }]}>
+          <Text style={[styles.sheetTitle, { color: t.text }]}>Move to</Text>
+          {STATUSES.map((s) => {
+            const on = s.key === current;
+            return (
+              <Pressable
+                key={s.key}
+                onPress={() => onPick(s.key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                style={({ pressed }) => [styles.sheetRow, { borderTopColor: t.border }, pressed && { backgroundColor: t.bgTer }]}
+              >
+                <View style={styles.sheetRowText}>
+                  <Text style={[styles.sheetRowLabel, { color: on ? t.accentText : t.text }]}>{STATUS_LABEL[s.key]}</Text>
+                  <Text style={[styles.sheetRowHelp, { color: t.textSec }]}>{STATUS_HELP[s.key]}</Text>
+                </View>
+                {on ? <Ionicons name="checkmark" size={20} color={t.accentText} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -872,51 +839,57 @@ function CTAButton({ label, icon, onPress }: { label: string; icon: keyof typeof
   );
 }
 
-type DetailItem = { icon: keyof typeof Ionicons.glyphMap; label: string; value: string; onPress?: () => void };
-
-function DetailTile({
-  icon,
-  label,
-  value,
-  onPress,
-  t,
-  wide = false,
-}: {
+/** A quiet second option inside the copy card: icon, one line, a chevron. */
+function QuietRow({ icon, label, sub, onPress, t }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
-  value: string;
-  onPress?: () => void;
+  sub?: string;
+  onPress: () => void;
   t: ReturnType<typeof useTheme>;
-  wide?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      disabled={!onPress}
-      accessible={!!onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={onPress ? `${label}: ${value}. Edit` : undefined}
-      style={({ pressed }) => [
-        styles.dTile,
-        { backgroundColor: t.bgSec, borderColor: t.border },
-        wide ? styles.dTileWide : styles.dTileHalf,
-        pressed && { opacity: 0.7 },
-      ]}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.quietRow, pressed && { opacity: 0.6 }]}
     >
-      <View style={[styles.dIcon, { backgroundColor: t.bgTer }]}>
-        {/* Every About row is coral at 16px, so one tint covers the lot. Rows whose
-            glyph has no art yet (audiobook length's clock, say) fall through to the
-            font on their own. */}
-        <AppIcon name={icon} tint="accent" size={16} color={t.accentText} />
+      <Ionicons name={icon} size={18} color={t.accentText} />
+      <View style={styles.quietText}>
+        <Text style={[styles.quietLabel, { color: t.text }]}>{label}</Text>
+        {sub ? <Text style={[styles.quietSub, { color: t.textTer }]}>{sub}</Text> : null}
       </View>
-      <View style={styles.dText}>
-        <Text style={[styles.dValue, { color: t.text }]} numberOfLines={wide ? 1 : 2}>
-          {value}
-        </Text>
-        <Text style={[styles.dLabel, { color: t.textSec }]}>{label}</Text>
-      </View>
-      {onPress ? <Ionicons name="pencil" size={13} color={t.textTer} /> : null}
+      <Ionicons name="chevron-forward" size={16} color={t.textTer} />
     </Pressable>
+  );
+}
+
+type DetailRow = { label: string; value: string; onPress?: () => void };
+
+/** Label / value rows in one quiet panel. An editable row carries a pencil. */
+function DetailRows({ rows, t }: { rows: DetailRow[]; t: ReturnType<typeof useTheme> }) {
+  return (
+    <View style={[styles.details, { backgroundColor: t.bgSec, borderColor: t.border }]}>
+      {rows.map((r, i) => (
+        <Pressable
+          key={r.label}
+          onPress={r.onPress}
+          disabled={!r.onPress}
+          accessible
+          accessibilityRole={r.onPress ? 'button' : 'text'}
+          accessibilityLabel={`${r.label}: ${r.value}${r.onPress ? '. Edit' : ''}`}
+          style={({ pressed }) => [
+            styles.detailRow,
+            i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+            pressed && r.onPress ? { backgroundColor: t.bgTer } : null,
+          ]}
+        >
+          <Text style={[styles.detailLabel, { color: t.textSec }]}>{r.label.toUpperCase()}</Text>
+          <Text style={[styles.detailValue, { color: t.text }]} numberOfLines={1}>{r.value}</Text>
+          {r.onPress ? <Ionicons name="pencil" size={13} color={t.textTer} /> : null}
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -985,10 +958,6 @@ function formatLabel(f: string): string {
   return f === 'audiobook' ? 'Audiobook' : f === 'ebook' ? 'E-book' : 'Physical';
 }
 
-function formatIcon(f: string): keyof typeof Ionicons.glyphMap {
-  return f === 'audiobook' ? 'headset-outline' : f === 'ebook' ? 'tablet-portrait-outline' : 'book-outline';
-}
-
 function languageLabel(code: string): string {
   return code === 'en' ? 'English' : code.toUpperCase();
 }
@@ -1006,106 +975,97 @@ function relativeDate(iso: string): string {
 const styles = StyleSheet.create({
   // 28dp box + 8dp hitSlop = 44pt, and a gap so Share and Report (side by side
   // next to the date) are not one fat-finger apart.
-  reviewIcon: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+  reviewIcon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   reviewIconGap: { marginLeft: 6 },
-  content: { paddingHorizontal: 18, gap: 16 },
+  // 20 between the page's blocks; sections keep their own tighter rhythm inside.
+  content: { paddingHorizontal: 18, gap: 20 },
   errorTopBar: { paddingHorizontal: 18 },
-  skelHero: { alignItems: 'center', paddingVertical: 8 },
-  skelIdentity: { alignItems: 'center', gap: 8 },
-  skelChips: { flexDirection: 'row', gap: 8 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   // Same footprint as ScreenHeader's button; RoundBtn keeps its own press-scale.
   roundBtn: { width: HEADER_BUTTON, height: HEADER_BUTTON, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
 
-  hero: { alignItems: 'center', justifyContent: 'flex-end', paddingTop: 8, marginBottom: 2 },
-  coverShadow: {
-    borderRadius: RADIUS.md,
-    ...({ boxShadow: '4px 4px 0px #241E19' } as const),
+  hero: { flexDirection: 'row', alignItems: 'flex-start', gap: 16, marginTop: 4 },
+  coverShadow: { borderRadius: RADIUS.sm, boxShadow: `4px 4px 0px ${INK}` },
+  heroText: { flex: 1, minWidth: 0, gap: 6, paddingTop: 2 },
+  skelText: { gap: 10 },
+  series: { fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 1 },
+  title: { fontFamily: FONTS.serifBold, fontSize: 25, lineHeight: 29 },
+  subtitle: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 19 },
+  authorLink: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', marginTop: 2 },
+  author: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
+  facts: { fontFamily: FONTS.mono, fontSize: 12, letterSpacing: 0.2 },
+  ratingLink: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: 2, minHeight: 28 },
+  ratingLinkText: { fontFamily: FONTS.monoBold, fontSize: 13, fontVariant: ['tabular-nums'] },
+  ratingLinkCount: { fontFamily: FONTS.mono, fontSize: 12 },
+
+  chipScroll: { marginHorizontal: -18, marginTop: -6 },
+  chipRow: { paddingHorizontal: 18, gap: 8, alignItems: 'center' },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 13, borderRadius: RADIUS.md },
+  chipText: { fontFamily: FONTS.uiSemiBold, fontSize: 13, ...NO_FONT_PAD },
+
+  copyHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  statusBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38, paddingHorizontal: 12,
+    borderRadius: RADIUS.full, borderWidth: BORDER_WIDTH,
   },
+  statusBtnText: { fontFamily: FONTS.uiBold, fontSize: 14 },
+  finishedDate: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38 },
+  finishedDateText: { fontFamily: FONTS.mono, fontSize: 12.5 },
+  inQuire: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  inQuireText: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 1 },
+
+  progressBlock: { gap: 8, marginBottom: 16 },
+  progressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  progressText: { fontFamily: FONTS.mono, fontSize: 12.5, fontVariant: ['tabular-nums'] },
+  progressPct: { fontFamily: FONTS.monoBold, fontSize: 13, fontVariant: ['tabular-nums'] },
 
   ctaWrap: { position: 'relative' },
-  readerBlock: { gap: 8 },
-  readerNote: { fontFamily: FONTS.uiRegular, fontSize: 12, lineHeight: 16, textAlign: 'center' },
   cta: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 56,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 54,
     borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK, borderColor: INK, backgroundColor: PALETTE.accent,
   },
   ctaText: { fontFamily: FONTS.uiBold, fontSize: 16, letterSpacing: 1, color: PALETTE.onAccent, ...NO_FONT_PAD },
-  finishedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, paddingHorizontal: 16 },
-  finishedText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
-
-  identity: { alignItems: 'center', gap: 5, paddingHorizontal: 8 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
-  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  metaDot: { width: 3, height: 3, borderRadius: RADIUS.md },
-  metaText: { fontFamily: FONTS.uiMedium, fontSize: 13 },
-  title: { fontFamily: FONTS.displayBold, fontSize: 28, lineHeight: 32, textAlign: 'center', marginTop: 4 },
-  subtitle: { fontFamily: FONTS.uiRegular, fontSize: 14, textAlign: 'center', lineHeight: 19 },
-  authorLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, marginTop: 4, alignSelf: 'center' },
-  author: { fontFamily: FONTS.uiSemiBold, fontSize: 15, textAlign: 'center', textDecorationLine: 'underline' },
-  series: { fontFamily: FONTS.uiMedium, fontSize: 12 },
-
-  chipScroll: { marginHorizontal: -18 },
-  chipRow: { paddingHorizontal: 18, gap: 8, alignItems: 'center' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 14, borderRadius: RADIUS.md },
-  chipText: { fontFamily: FONTS.uiSemiBold, fontSize: 13, ...NO_FONT_PAD },
+  secondaryBlock: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 52,
+    borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK,
+  },
+  secondaryBlockText: { fontFamily: FONTS.uiBold, fontSize: 14, letterSpacing: 1, ...NO_FONT_PAD },
+  quietRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, marginTop: 10, marginBottom: -4 },
+  quietText: { flex: 1, gap: 2 },
+  quietLabel: { fontFamily: FONTS.uiSemiBold, fontSize: 14 },
+  quietSub: { fontFamily: FONTS.uiRegular, fontSize: 12, lineHeight: 16 },
 
   sectionLabel: { fontFamily: FONTS.monoBold, fontSize: 11, letterSpacing: 1 },
-  rateBlock: { alignItems: 'center', gap: 9 },
-  rateHint: { fontFamily: FONTS.uiSemiBold, fontSize: 13 },
-  // alignSelf/margins belong on the wrapper — on the face they'd shear the block
-  // off its own hard shadow.
-  reviewBtnWrap: { alignSelf: 'stretch', marginTop: 3 },
-  reviewBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 50,
-    borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH_THICK, borderColor: INK,
-  },
-  reviewBtnText: { fontFamily: FONTS.uiBold, fontSize: 14, letterSpacing: 1, color: PALETTE.onAccent, ...NO_FONT_PAD },
+  rateBlock: { alignItems: 'center', gap: 10 },
+  rateFoot: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 4 },
+  rateHint: { flex: 1, fontFamily: FONTS.uiSemiBold, fontSize: 13 },
+  reviewLink: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36 },
+  reviewLinkText: { fontFamily: FONTS.uiBold, fontSize: 14 },
 
   // The rounded fill lives on the wrapper (it's what animates); the row inside
   // only carries layout.
   bannerWrap: { borderRadius: RADIUS.md, overflow: 'hidden' },
   authorBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 46, paddingHorizontal: 14 },
   authorBannerText: { flex: 1, fontFamily: FONTS.uiSemiBold, fontSize: 13.5 },
-
   promptRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14 },
   promptCopy: { flex: 1, gap: 2 },
   promptTitle: { fontFamily: FONTS.uiBold, fontSize: 14 },
   promptBody: { fontFamily: FONTS.uiRegular, fontSize: 12.5, lineHeight: 17 },
 
-  shelfLabel: { marginBottom: 8 },
-  statusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  // basis 31% fits three per row; maxWidth keeps the last row's two from growing
-  // to fill the whole width and breaking the grid.
-  statusCell: { flexBasis: '31%', flexGrow: 1, maxWidth: '32%' },
-  statusPill: { height: 42, borderRadius: RADIUS.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  statusText: { fontFamily: FONTS.uiSemiBold, fontSize: 13, ...NO_FONT_PAD },
+  section: { gap: 12 },
+  blurbBlock: { gap: 6 },
+  body: { fontFamily: FONTS.uiRegular, fontSize: 15, lineHeight: 23 },
+  moreLink: { fontFamily: FONTS.uiSemiBold, fontSize: 13.5 },
+  details: { borderRadius: RADIUS.md, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46, paddingHorizontal: 14 },
+  detailLabel: { width: 92, fontFamily: FONTS.monoBold, fontSize: 10.5, letterSpacing: 1 },
+  detailValue: { flex: 1, fontFamily: FONTS.uiMedium, fontSize: 14.5 },
 
-  progressBlock: { gap: 8 },
-  progressText: { fontFamily: FONTS.uiMedium, fontSize: 12, fontVariant: ['tabular-nums'] },
-
-  tabs: { flexDirection: 'row', gap: 22, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'transparent' },
-  tab: { paddingBottom: 10, borderBottomWidth: 2 },
-  tabText: { fontFamily: FONTS.uiSemiBold, fontSize: 16, ...NO_FONT_PAD },
-
-  tabBody: { gap: 14, marginTop: -2 },
-  body: { fontFamily: FONTS.uiRegular, fontSize: 14.5, lineHeight: 22 },
-  moreLink: { fontFamily: FONTS.uiSemiBold, fontSize: 13, marginTop: -6 },
-  detailWrap: { gap: 10 },
-  detailGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
-  dTile: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: RADIUS.md, borderWidth: StyleSheet.hairlineWidth },
-  dTileHalf: { width: '48.5%' },
-  dTileWide: { width: '100%' },
-  dIcon: { width: 32, height: 32, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
-  dText: { flex: 1, gap: 1 },
-  dValue: { fontFamily: FONTS.uiBold, fontSize: 15 },
-  dLabel: { fontFamily: FONTS.uiMedium, fontSize: 11.5 },
-
-  ratingSummary: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth },
-  ratingBig: { fontFamily: FONTS.uiBold, fontSize: 44, fontVariant: ['tabular-nums'] },
+  ratingSummary: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  ratingBig: { fontFamily: FONTS.monoBold, fontSize: 40, fontVariant: ['tabular-nums'] },
   ratingSummaryInfo: { gap: 4 },
-  ratingCount: { fontFamily: FONTS.uiMedium, fontSize: 13 },
+  ratingCount: { fontFamily: FONTS.mono, fontSize: 12.5 },
   noReviews: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20 },
   reviewRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 14, gap: 8 },
   reviewMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -1113,8 +1073,14 @@ const styles = StyleSheet.create({
   reviewDate: { fontFamily: FONTS.uiRegular, fontSize: 12 },
   reviewBody: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20 },
   spoiler: { fontFamily: FONTS.uiSemiBold, fontSize: 13 },
-  writeBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: RADIUS.md, borderWidth: 1, marginTop: 4 },
-  writeText: { fontFamily: FONTS.uiSemiBold, fontSize: 14 },
-  removeBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, marginTop: 20 },
-  removeText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
+  showAll: { alignItems: 'center', justifyContent: 'center', minHeight: 46, borderRadius: RADIUS.md, borderWidth: 1 },
+  showAllText: { fontFamily: FONTS.uiSemiBold, fontSize: 14 },
+
+  sheetScrim: { flex: 1, justifyContent: 'flex-end' },
+  sheet: { borderTopLeftRadius: RADIUS.xl, borderTopRightRadius: RADIUS.xl, borderWidth: BORDER_WIDTH, borderBottomWidth: 0, paddingTop: 18 },
+  sheetTitle: { fontFamily: FONTS.serifBold, fontSize: 22, paddingHorizontal: 20, marginBottom: 8 },
+  sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 20, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  sheetRowText: { flex: 1, gap: 2 },
+  sheetRowLabel: { fontFamily: FONTS.uiBold, fontSize: 16 },
+  sheetRowHelp: { fontFamily: FONTS.uiRegular, fontSize: 13 },
 });

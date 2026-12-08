@@ -112,6 +112,23 @@ export interface UserBook {
   ebookPositionAt?: string | null;
 }
 
+/** A reader's bookmark or highlight in the in-app reader (public.book_annotations). */
+export type AnnotationKind = 'bookmark' | 'highlight';
+export type HighlightColor = 'yellow' | 'coral' | 'green' | 'lilac';
+export interface Annotation {
+  id: string;
+  userBookId: string;
+  kind: AnnotationKind;
+  /** EPUB CFI: a point for a bookmark, a range for a highlight. */
+  cfi: string;
+  /** The highlighted passage (null for bookmarks). */
+  text: string | null;
+  color: HighlightColor;
+  chapter: string | null;
+  fraction: number | null;
+  createdAt: string;
+}
+
 export interface ReadingSession {
   id: string;
   userId: string;

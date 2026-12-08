@@ -23,6 +23,7 @@ import {
   ThemePref,
   UserBook,
   UserProfile,
+  Annotation,
 } from '../types';
 import {
   MOCK_BOOKS,
@@ -91,6 +92,9 @@ const MOCK_CURIO_KEYS: Record<CurioSetId, string[]> = {
 };
 const mockCurios: { key: string; count: number; firstFoundAt: string }[] = [];
 let mockFireflyBalance = 128;
+
+/** In-session bookmarks + highlights for the mock reader. */
+const MOCK_ANNOTATIONS: Annotation[] = [];
 
 export const mockApi: QuireApi = {
   // ── Auth ────────────────────────────────────────────────────────────────
@@ -318,6 +322,21 @@ export const mockApi: QuireApi = {
     const i = MOCK_USER_BOOKS.findIndex((b) => b.id === userBookId);
     if (i >= 0) MOCK_USER_BOOKS[i] = updated; // in-session persistence
     return updated;
+  },
+
+  async getAnnotations(userBookId: string) {
+    return MOCK_ANNOTATIONS.filter((a) => a.userBookId === userBookId);
+  },
+
+  async addAnnotation(a: Omit<Annotation, 'id' | 'createdAt'>) {
+    const row: Annotation = { ...a, id: `ann-${Date.now()}`, createdAt: new Date().toISOString() };
+    MOCK_ANNOTATIONS.push(row);
+    return row;
+  },
+
+  async deleteAnnotation(id: string) {
+    const i = MOCK_ANNOTATIONS.findIndex((a) => a.id === id);
+    if (i >= 0) MOCK_ANNOTATIONS.splice(i, 1);
   },
 
   async saveReadingPosition(userBookId: string, cfi: string, fraction: number) {

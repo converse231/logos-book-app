@@ -28,6 +28,7 @@ const EXPORT_TABLES = [
   'streak_freezes',
   'notification_settings',
   'feedback',
+  'book_annotations',
   'review_reports',
   'blocked_users',
 ] as const;

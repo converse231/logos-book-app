@@ -39,6 +39,15 @@ export interface ReaderLocation {
   /** foliate locations (~1,500 characters each), for counting pages read. */
   loc: number | null;
   locTotal: number | null;
+  /** Where a bookmark for the visible page goes (the page's start). */
+  startCfi: string | null;
+  /** The bookmark already on the visible page, if any. */
+  bookmark: string | null;
+}
+
+export interface ReaderAnnotations {
+  highlights: { value: string; color: string }[];
+  bookmarks: string[];
 }
 
 export interface EpubViewHandle {
@@ -46,6 +55,8 @@ export interface EpubViewHandle {
   right(): void;
   goTo(target: string): void;
   goToFraction(fraction: number): void;
+  setAnnotations(a: ReaderAnnotations): void;
+  clearSelection(): void;
 }
 
 interface Props {
@@ -57,6 +68,12 @@ interface Props {
   onRelocate: (loc: ReaderLocation) => void;
   onMiddleTap: () => void;
   onError: (code: 'drm' | 'open' | 'runtime' | 'read', message: string) => void;
+  /** Text selected in the book (null when the selection is cleared). */
+  onSelection?: (sel: { cfi: string; text: string } | null) => void;
+  /** A highlight was tapped; its CFI. */
+  onAnnotationTap?: (cfi: string) => void;
+  /** The bookmark on the visible page after the bookmark list changed. */
+  onBookmark?: (cfi: string | null) => void;
 }
 
 const CHUNK = 512 * 1024; // characters of base64 per message
@@ -64,7 +81,7 @@ const CHUNK = 512 * 1024; // characters of base64 per message
 const BASE_URL = 'https://reader.localhost/';
 
 export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
-  { fileUri, name, initialCfi, style, onOpened, onRelocate, onMiddleTap, onError },
+  { fileUri, name, initialCfi, style, onOpened, onRelocate, onMiddleTap, onError, onSelection, onAnnotationTap, onBookmark },
   ref,
 ) {
   // WebView<P> types its props as `WebViewProps & P` with P = undefined, which
@@ -74,6 +91,8 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
   const lastCfi = useRef<string | null>(initialCfi);
   const styleRef = useRef(style);
   styleRef.current = style;
+  // Re-sent after a (re)open, so a reloaded web process keeps its highlights.
+  const annotations = useRef<ReaderAnnotations>({ highlights: [], bookmarks: [] });
 
   const send = useCallback((msg: object) => web.current?.postMessage(JSON.stringify(msg)), []);
 
@@ -82,6 +101,11 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
     right: () => send({ type: 'right' }),
     goTo: (target) => send({ type: 'goTo', target }),
     goToFraction: (value) => send({ type: 'fraction', value }),
+    setAnnotations: (a) => {
+      annotations.current = a;
+      send({ type: 'annotations', ...a });
+    },
+    clearSelection: () => send({ type: 'clearSelection' }),
   }), [send]);
 
   useEffect(() => {
@@ -93,6 +117,7 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
       const b64 = await new File(fileUri).base64();
       for (let i = 0; i < b64.length; i += CHUNK) send({ type: 'chunk', data: b64.slice(i, i + CHUNK) });
       send({ type: 'open', name, cfi: lastCfi.current, style: styleRef.current });
+      send({ type: 'annotations', ...annotations.current });
     } catch (e) {
       console.warn('[reader] could not read the file', e);
       onError('read', String((e as Error)?.message ?? e));
@@ -116,6 +141,15 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
       case 'relocate':
         lastCfi.current = m.cfi;
         onRelocate(m as ReaderLocation);
+        break;
+      case 'selection':
+        onSelection?.(m.cfi ? { cfi: m.cfi, text: m.text ?? '' } : null);
+        break;
+      case 'annotationTap':
+        onAnnotationTap?.(m.value);
+        break;
+      case 'bookmark':
+        onBookmark?.(m.cfi ?? null);
         break;
       case 'tap':
         onMiddleTap();

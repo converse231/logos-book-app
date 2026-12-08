@@ -64,8 +64,11 @@ export default function ShareCard() {
     // Re-share extras from session history: where the read sat in the book, who
     // wrote it, when it ended, and whether it was a personal best.
     author?: string; startPage?: string; endPage?: string; pageCount?: string; endedAt?: string; pb?: string;
+    // Quote mode, opened from a highlight in the in-app reader.
+    quote?: string;
   }>();
   const isReport = params.report === '1';
+  const isQuote = !!params.quote;
   const reshare = params.pages !== undefined;
   // Streak mode: opened from the streak celebration, so the card leads with the
   // streak instead of a session. There's no book behind it — the canvas already
@@ -90,13 +93,13 @@ export default function ShareCard() {
     api.getProfile().then((p) => alive && setLevelName(p.levelName)).catch(() => {});
     // This week's minutes, for the week bars and the streak card's dots. Only for
     // a session just read or a streak share: a re-share is about another week.
-    if (!reshare && !isReport) {
+    if (!reshare && !isReport && !isQuote) {
       api.getStats()
         .then((st) => alive && setWeek(buildWeek(st.heatmapDays, new Date())))
         .catch((e) => console.warn('[share-card] week stats failed', e));
     }
     return () => { alive = false; };
-  }, [api, reshare, isReport]);
+  }, [api, reshare, isReport, isQuote]);
 
   // reset transient feedback when the user changes the design
   useEffect(() => {
@@ -106,7 +109,7 @@ export default function ShareCard() {
   // Report mode carries everything it needs in params, so it must be listed
   // here too — without it the screen fell through to "Nothing to share yet"
   // and the Share this read button looked broken.
-  if (!result && !reshare && streakDays == null && !isReport) {
+  if (!result && !reshare && streakDays == null && !isReport && !isQuote) {
     return (
       <View style={[styles.fallback, { backgroundColor: t.bg }]}>
         <Text style={[styles.fallbackText, { color: t.textSec }]}>Nothing to share yet.</Text>
@@ -129,10 +132,12 @@ export default function ShareCard() {
   const pph = reshare
     ? Number(params.pph)
     : (result?.pph ?? Math.round((pages / ((result?.durationSeconds ?? 3600) / 3600)) * 10) / 10);
-  const bookTitle = isReport || reshare ? params.title : active?.bookTitle;
-  const bookAuthor = isReport || reshare ? (params.author || null) : (active?.author ?? null);
-  const bookCoverUrl = isReport || reshare ? (params.cover || null) : (active?.coverUrl ?? null);
-  const bookFormat = (isReport || reshare ? params.format : active?.format) as CardStats['format'];
+  // Everything but a live session carries its book in params.
+  const fromParams = isReport || reshare || isQuote;
+  const bookTitle = fromParams ? params.title : active?.bookTitle;
+  const bookAuthor = fromParams ? (params.author || null) : (active?.author ?? null);
+  const bookCoverUrl = fromParams ? (params.cover || null) : (active?.coverUrl ?? null);
+  const bookFormat = (fromParams ? params.format : active?.format) as CardStats['format'];
   const isAudio = bookFormat === 'audiobook';
 
   // Where the read sat in the book: drives the page route, the progress ring and
@@ -206,7 +211,9 @@ export default function ShareCard() {
       ];
 
   const shared = { bookTitle, bookAuthor, bookCoverUrl, format: bookFormat, grid, streak, week: weekDays, ...when };
-  const stats: CardStats = isReport
+  const stats: CardStats = isQuote
+    ? { ...shared, readName: null, date: null, quote: params.quote, headline: '', headlineUnit: '', sub: [] }
+    : isReport
     ? {
         ...shared,
         headline: params.days || '—',
@@ -247,7 +254,7 @@ export default function ShareCard() {
   // The style carousel — one page per card style. Swiping the preview left/right
   // picks the style (a 4-up segmented control couldn't fit its labels on Android).
   const LAYOUTS = layoutsFor({
-    mode: isReport ? 'report' : streakDays != null ? 'streak' : 'session',
+    mode: isQuote ? 'quote' : isReport ? 'report' : streakDays != null ? 'streak' : 'session',
     hasRange,
     streak,
     streakMilestone,
@@ -257,7 +264,7 @@ export default function ShareCard() {
   const current = layout && LAYOUTS.some((l) => l.key === layout) ? layout : LAYOUTS[0].key;
   const idx = Math.max(0, LAYOUTS.findIndex((l) => l.key === current));
   const art: BookArt = bookArt ?? (bookCoverUrl ? 'cover' : 'mark');
-  const usesArt = (current === 'feature' || current === 'stats') && !!stats.bookTitle;
+  const usesArt = (current === 'feature' || current === 'stats' || current === 'quote') && !!stats.bookTitle;
 
   const onStyleScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!area.w) return;
@@ -324,6 +331,10 @@ export default function ShareCard() {
     }
   };
 
+  const shareText = isQuote
+    ? `“${params.quote}”\n— ${[bookTitle, bookAuthor].filter(Boolean).join(', ')}\n\nRead on Quire.`
+    : `${pages} pages in ${minutes} min · ${levelName} on Quire.\nTrack every page you read.`;
+
   const onShare = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
@@ -331,14 +342,12 @@ export default function ShareCard() {
       await Share.share(
         Platform.OS === 'ios'
           ? { url: uri, message: `${levelName} on Quire. Track every page you read.` }
-          : { message: `${pages} pages in ${minutes} min · ${levelName} on Quire.\nTrack every page you read.`, url: uri }
+          : { message: shareText, url: uri }
       );
     } catch {
       // capture/share failed or user dismissed — fall back to plain text
       try {
-        await Share.share({
-          message: `${pages} pages in ${minutes} min · ${levelName} on Quire.\nTrack every page you read.`,
-        });
+        await Share.share({ message: shareText });
       } catch {
         // dismissed — no-op
       }
@@ -499,6 +508,7 @@ const LAYOUT_LABEL: Record<CardLayout, string> = {
   week: 'This week',
   pb: 'Personal best',
   bookmark: 'Bookmark',
+  quote: 'Quote',
 };
 
 const ART_OPTIONS: { key: BookArt; label: string; icon: 'image-outline' | 'book-outline' | 'remove-circle-outline' }[] = [

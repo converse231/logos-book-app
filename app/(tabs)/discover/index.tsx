@@ -191,8 +191,10 @@ export default function Discover() {
         <Reveal index={3}>
           <DiscoverRow
             title="Free classics"
-            subtitle="Read them here, free, from Project Gutenberg"
+            subtitle="Read them here, free. See all to search 75,000 more"
             books={CLASSIC_ROW}
+            // The whole public-domain catalogue: search + most read (app/free-books).
+            onSeeAll={() => router.push('/free-books' as Href)}
             onTapBook={(b) => router.push(`/(modals)/import-epub?classic=${b.googleBooksId.replace('gutenberg:', '')}` as Href)}
           />
         </Reveal>

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { EASE } from '@/theme/motion';
@@ -34,6 +34,7 @@ import { ChallengeCard, ChallengeCardProps } from '@/components/home/ChallengeCa
 import { localDateString } from '@/stores/sessionStore';
 import { drainQueue } from '@/lib/sessionQueue';
 import { offerUnfinishedRead } from '@/lib/reader/readRecovery';
+import { onIncomingEpub, takeIncomingEpub } from '@/lib/reader/incomingFile';
 import { takeBreakOverlay, takeStreakCelebration } from '@/lib/streakCelebration';
 import { takeLevelCelebration } from '@/lib/levelCelebration';
 import { setPendingBadges, takeBadgeCelebrations } from '@/lib/badgeCelebration';
@@ -68,6 +69,17 @@ export default function Home() {
   // a short freshness window. Pull-to-refresh (which bumps `nonce`) always bypasses it.
   const shelfLoadedAt = useRef(0);
   const lastNonce = useRef(-1);
+
+  // An EPUB opened in Quire from another app (app/+native-intent.tsx parks it).
+  // Home only exists for a signed-in, onboarded reader, which adding a book needs.
+  useEffect(() => {
+    const claim = () => {
+      const uri = takeIncomingEpub();
+      if (uri) router.push(`/(modals)/import-epub?file=${encodeURIComponent(uri)}` as Href);
+    };
+    claim();
+    return onIncomingEpub(claim);
+  }, [router]);
 
   useFocusEffect(
     useCallback(() => {

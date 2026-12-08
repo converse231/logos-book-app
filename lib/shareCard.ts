@@ -3,7 +3,7 @@
 
 export type CardLayout =
   | 'feature' | 'stats' | 'route' | 'grid' | 'progress'
-  | 'minimal' | 'streak' | 'week' | 'pb' | 'bookmark';
+  | 'minimal' | 'streak' | 'week' | 'pb' | 'bookmark' | 'quote';
 
 /** Which book picture the feature/stats layouts draw. */
 export type BookArt = 'cover' | 'mark' | 'none';
@@ -58,7 +58,7 @@ export function buildWeek(days: { date: string; minutes: number }[], now: Date):
 }
 
 export interface LayoutInput {
-  mode: 'session' | 'streak' | 'report';
+  mode: 'session' | 'streak' | 'report' | 'quote';
   /** A page range inside a known page count (never true for audiobooks). */
   hasRange: boolean;
   streak: number | null;
@@ -80,6 +80,8 @@ export function layoutsFor(i: LayoutInput): CardLayout[] {
     return ['streak', 'feature', 'stats', 'minimal', ...(i.hasWeek ? (['week'] as const) : [])];
   }
   if (i.mode === 'report') return ['feature', 'stats', 'grid', 'minimal', 'bookmark'];
+  // A highlighted passage from the in-app reader: the quote is the whole card.
+  if (i.mode === 'quote') return ['quote'];
   const out: CardLayout[] = [];
   if (i.isPersonalBest) out.push('pb');
   if (i.streakMilestone && streak) out.push('streak');

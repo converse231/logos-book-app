@@ -6,10 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import * as Clipboard from 'expo-clipboard';
 import { FONTS, PALETTE, RADIUS } from '@/theme/tokens';
 import { DURATION, EASE } from '@/theme/motion';
 import { useApi } from '@/services/ApiContext';
-import type { UserBook } from '@/services/types';
+import type { Annotation, HighlightColor, UserBook } from '@/services/types';
 import { useSessionStore } from '@/stores/sessionStore';
 import { sendOrQueue } from '@/lib/sessionQueue';
 import { track } from '@/lib/analytics';
@@ -33,6 +34,7 @@ import {
 import { markActivity, onLocation, pauseRead, resumeRead, startRead, summarize, type ReadState } from '@/lib/reader/readSession';
 import { clearReadSnapshot, readerSession, saveReadSnapshot, type ReaderBook } from '@/lib/reader/readRecovery';
 import { finishBook } from '@/components/library/bookProgress';
+import { AnnotationList, HIGHLIGHT_COLORS, SelectionBar } from '@/components/reader/ReaderPanels';
 
 /** Closing the book this far in asks whether it's finished. */
 const FINISH_AT = 0.97;
@@ -71,6 +73,13 @@ export default function Reader() {
   const [failure, setFailure] = useState<'drm' | 'open' | null>(null);
   const [tracking, setTracking] = useState<'ask' | 'on' | 'off' | null>(null);
   const [saving, setSaving] = useState(false);
+  // Bookmarks + highlights (public.book_annotations), the live text selection,
+  // and the bookmark on the visible page, if any.
+  const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [selection, setSelection] = useState<{ cfi: string; text: string } | null>(null);
+  const [bookmarkHere, setBookmarkHere] = useState<string | null>(null);
+  const [tocTab, setTocTab] = useState<'contents' | 'bookmarks' | 'highlights'>('contents');
+  const [copied, setCopied] = useState(false);
 
   const lastLoc = useRef<ReaderLocation | null>(null);
   const read = useRef<ReadState | null>(null);
@@ -169,6 +178,7 @@ export default function Reader() {
   const firstCfi = useRef<string | null>(null);
   const onRelocate = useCallback((l: ReaderLocation) => {
     setLoc(l);
+    setBookmarkHere(l.bookmark ?? null);
     lastLoc.current = l;
     if (read.current) {
       read.current = onLocation(read.current, Date.now(), l.loc, l.locTotal, l.fraction);
@@ -337,6 +347,116 @@ export default function Reader() {
     else if (code === 'open' || code === 'read') setFailure('open');
   }, []);
 
+  // ── Bookmarks + highlights ────────────────────────────────────────────────
+  useEffect(() => {
+    if (!ub) return;
+    let alive = true;
+    api.getAnnotations(ub.id)
+      .then((list) => alive && setAnnotations(list))
+      .catch((e) => console.warn('[reader] annotations not loaded', e));
+    return () => { alive = false; };
+  }, [api, ub]);
+
+  // The page draws highlights and spots bookmarks; keep it in step with the list.
+  useEffect(() => {
+    if (!opened) return;
+    view.current?.setAnnotations({
+      highlights: annotations.filter((a) => a.kind === 'highlight').map((a) => ({ value: a.cfi, color: HIGHLIGHT_COLORS[a.color] })),
+      bookmarks: annotations.filter((a) => a.kind === 'bookmark').map((a) => a.cfi),
+    });
+  }, [annotations, opened]);
+
+  // Shown at once, saved in the background, taken back if the save fails.
+  const addAnnotation = (draft: Omit<Annotation, 'id' | 'createdAt'>, failTitle: string) => {
+    const temp: Annotation = { ...draft, id: `tmp-${Date.now()}`, createdAt: new Date().toISOString() };
+    setAnnotations((list) => [...list, temp]);
+    api.addAnnotation(draft)
+      .then((saved) => setAnnotations((list) => list.map((a) => (a.id === temp.id ? saved : a))))
+      .catch((e) => {
+        console.warn('[reader] annotation not saved', e);
+        setAnnotations((list) => list.filter((a) => a.id !== temp.id));
+        Alert.alert(failTitle, 'Check your connection and try again.');
+      });
+  };
+
+  const removeAnnotation = (a: Annotation) => {
+    setAnnotations((list) => list.filter((x) => x.id !== a.id));
+    if (a.id.startsWith('tmp-')) return;
+    api.deleteAnnotation(a.id).catch((e) => {
+      console.warn('[reader] annotation not removed', e);
+      setAnnotations((list) => [...list, a]);
+      Alert.alert('Couldn’t remove it', 'Check your connection and try again.');
+    });
+  };
+
+  const toggleBookmark = () => {
+    if (!ub || !loc) return;
+    Haptics.selectionAsync();
+    if (bookmarkHere) {
+      const found = annotations.find((a) => a.kind === 'bookmark' && a.cfi === bookmarkHere);
+      setBookmarkHere(null);
+      if (found) removeAnnotation(found);
+      return;
+    }
+    if (!loc.startCfi) return;
+    setBookmarkHere(loc.startCfi);
+    addAnnotation(
+      { userBookId: ub.id, kind: 'bookmark', cfi: loc.startCfi, text: null, color: 'yellow', chapter: loc.tocLabel, fraction: loc.fraction },
+      'Couldn’t save the bookmark',
+    );
+  };
+
+  const highlightSelection = (color: HighlightColor) => {
+    if (!ub || !selection) return;
+    Haptics.selectionAsync();
+    addAnnotation(
+      { userBookId: ub.id, kind: 'highlight', cfi: selection.cfi, text: selection.text, color, chapter: loc?.tocLabel ?? null, fraction: loc?.fraction ?? null },
+      'Couldn’t save the highlight',
+    );
+    view.current?.clearSelection();
+    setSelection(null);
+  };
+
+  // A passage as a quote share card (the share composer's quote mode).
+  const shareQuote = (text: string) => {
+    Haptics.selectionAsync();
+    view.current?.clearSelection();
+    setSelection(null);
+    router.push({
+      pathname: '/(modals)/share-card',
+      params: {
+        quote: text.slice(0, 1000),
+        title: ub?.book.title ?? title,
+        author: ub?.book.authors.join(', ') ?? '',
+        cover: ub?.book.coverUrl ?? '',
+        format: ub?.format ?? 'ebook',
+      },
+    } as unknown as Href);
+  };
+
+  const copyText = async (text: string) => {
+    try {
+      await Clipboard.setStringAsync(text);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (e) {
+      console.warn('[reader] copy failed', e);
+    }
+  };
+
+  const onAnnotationTap = (cfi: string) => {
+    const h = annotations.find((a) => a.kind === 'highlight' && a.cfi === cfi);
+    if (!h) return;
+    const snippet = (h.text ?? '').length > 140 ? `${(h.text ?? '').slice(0, 140)}…` : h.text ?? '';
+    Alert.alert('Highlight', snippet, [
+      { text: 'Share as a quote', onPress: () => shareQuote(h.text ?? '') },
+      { text: 'Copy', onPress: () => copyText(h.text ?? '') },
+      { text: 'Remove highlight', style: 'destructive', onPress: () => removeAnnotation(h) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
   const removeFile = () => {
     Alert.alert('Remove this file?', 'The EPUB is deleted from this phone. Your book, sessions and stats stay.', [
       { text: 'Cancel', style: 'cancel' },
@@ -412,6 +532,13 @@ export default function Reader() {
               setChrome((c) => !c);
             }}
             onError={onError}
+            onSelection={(sel) => {
+              setSelection(sel);
+              // The selection bar takes the bottom of the screen; the chrome steps aside.
+              if (sel) setChrome(false);
+            }}
+            onAnnotationTap={onAnnotationTap}
+            onBookmark={setBookmarkHere}
           />
         ) : null}
         {!opened ? (
@@ -433,7 +560,7 @@ export default function Reader() {
       </View>
 
       {/* Owner decision: ask before tracking. One question, then out of the way. */}
-      {tracking === 'ask' ? (
+      {tracking === 'ask' && !selection ? (
         <Animated.View
           entering={fade(DURATION.base)}
           exiting={fadeOut}
@@ -479,7 +606,14 @@ export default function Reader() {
           >
             <RoundButton icon="close" label={tracking === 'on' ? 'Close book and save this read' : 'Close book'} onPress={close} theme={theme} />
             <Text style={[styles.title, { color: theme.fg }]} numberOfLines={1}>{title}</Text>
-            <RoundButton icon="list" label="Contents" onPress={() => setPanel('toc')} theme={theme} disabled={!toc.length} />
+            <RoundButton
+              icon={bookmarkHere ? 'bookmark' : 'bookmark-outline'}
+              label={bookmarkHere ? 'Remove bookmark from this page' : 'Bookmark this page'}
+              onPress={toggleBookmark}
+              theme={theme}
+              disabled={!opened || !ub}
+            />
+            <RoundButton icon="list" label="Contents, bookmarks and highlights" onPress={() => { setTocTab('contents'); setPanel('toc'); }} theme={theme} disabled={!toc.length} />
             <RoundButton icon="text" label="Type and theme" onPress={() => setPanel(panel === 'type' ? 'none' : 'type')} theme={theme} />
           </Animated.View>
 
@@ -509,6 +643,18 @@ export default function Reader() {
         </>
       ) : null}
 
+      {/* Over a text selection: highlight, quote card, copy. */}
+      {selection && !saving ? (
+        <SelectionBar
+          theme={theme}
+          bottom={insets.bottom + 34}
+          onHighlight={highlightSelection}
+          onQuote={() => shareQuote(selection.text)}
+          onCopy={() => copyText(selection.text)}
+          copied={copied}
+        />
+      ) : null}
+
       {saving ? (
         <View style={[StyleSheet.absoluteFill, styles.center, styles.savingScrim]}>
           <View style={[styles.savingCard, { backgroundColor: theme.chrome }]}>
@@ -523,7 +669,39 @@ export default function Reader() {
           {/* Scrim as a SIBLING of the sheet, so VoiceOver can reach the list. */}
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setPanel('none')} accessibilityRole="button" accessibilityLabel="Close contents" />
           <View style={[styles.tocSheet, { backgroundColor: theme.chrome, paddingBottom: insets.bottom + 12 }]}>
-            <Text style={[styles.tocTitle, { color: theme.fg }]}>Contents</Text>
+            <View style={styles.tabs} accessibilityRole="tablist">
+              {([
+                ['contents', 'Contents'],
+                ['bookmarks', `Bookmarks${annotations.some((a) => a.kind === 'bookmark') ? ` ${annotations.filter((a) => a.kind === 'bookmark').length}` : ''}`],
+                ['highlights', `Highlights${annotations.some((a) => a.kind === 'highlight') ? ` ${annotations.filter((a) => a.kind === 'highlight').length}` : ''}`],
+              ] as const).map(([key, label]) => {
+                const on = tocTab === key;
+                return (
+                  <Pressable
+                    key={key}
+                    onPress={() => setTocTab(key)}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: on }}
+                    style={[styles.tab, { borderBottomColor: on ? theme.link : 'transparent' }]}
+                  >
+                    <Text style={[styles.tabText, { color: on ? theme.fg : theme.muted }]}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {tocTab !== 'contents' ? (
+              <AnnotationList
+                kind={tocTab === 'bookmarks' ? 'bookmark' : 'highlight'}
+                items={annotations.filter((a) => a.kind === (tocTab === 'bookmarks' ? 'bookmark' : 'highlight'))}
+                theme={theme}
+                onOpen={(a) => {
+                  Haptics.selectionAsync();
+                  view.current?.goTo(a.cfi);
+                  setPanel('none');
+                }}
+                onDelete={removeAnnotation}
+              />
+            ) : (
             <FlatList
               data={toc}
               keyExtractor={(item, i) => `${i}-${item.href}`}
@@ -552,6 +730,7 @@ export default function Reader() {
                 </Pressable>
               }
             />
+            )}
           </View>
         </View>
       </Modal>
@@ -733,7 +912,9 @@ const styles = StyleSheet.create({
 
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(17,19,24,0.4)' },
   tocSheet: { maxHeight: '75%', borderTopLeftRadius: RADIUS.xl, borderTopRightRadius: RADIUS.xl, paddingTop: 18 },
-  tocTitle: { fontFamily: FONTS.serifBold, fontSize: 22, paddingHorizontal: 20, marginBottom: 8 },
+  tabs: { flexDirection: 'row', paddingHorizontal: 14, marginBottom: 6, gap: 4 },
+  tab: { paddingHorizontal: 8, paddingVertical: 10, borderBottomWidth: 2.5, minHeight: 44, justifyContent: 'center' },
+  tabText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
   tocRow: { minHeight: 48, justifyContent: 'center', paddingRight: 20, paddingVertical: 8 },
   tocLabel: { fontFamily: FONTS.uiMedium, fontSize: 15, lineHeight: 20 },
   removeRow: { paddingHorizontal: 20, paddingVertical: 18 },

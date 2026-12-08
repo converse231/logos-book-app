@@ -36,6 +36,8 @@ export interface CardStats {
   date?: string | null;
   streak?: number | null;
   week?: WeekDay[] | null;
+  /** A passage highlighted in the in-app reader (the quote card). */
+  quote?: string | null;
 }
 
 interface ShareCardCanvasProps {
@@ -539,6 +541,55 @@ function PersonalBest({ c }: { c: Ctx }) {
   );
 }
 
+// ── QUOTE: a highlighted passage, the book under it ──────────────────────────
+// Type steps down as the passage gets longer so it always fits the 4:5 card;
+// past QUOTE_MAX characters it is cut at a word with an ellipsis.
+
+const QUOTE_MAX = 380;
+
+function quoteSize(len: number) {
+  if (len <= 90) return 0.078;
+  if (len <= 170) return 0.066;
+  if (len <= 280) return 0.056;
+  return 0.048;
+}
+
+function QuoteCard({ c }: { c: Ctx }) {
+  const { w, stats } = c;
+  const raw = (stats.quote ?? '').replace(/\s+/g, ' ').trim();
+  const text = raw.length > QUOTE_MAX ? `${raw.slice(0, QUOTE_MAX).replace(/\s+\S*$/, '')}…` : raw;
+  const size = w * quoteSize(text.length);
+  return (
+    <>
+      <View>
+        <Text
+          style={[
+            { fontFamily: FONTS.serifBold, fontSize: w * 0.22, lineHeight: w * 0.17, color: PALETTE.accent },
+            c.ink.headlineShadow,
+          ]}
+        >
+          “
+        </Text>
+        <Txt c={c} size={size} lh={size * 1.32} font={FONTS.serifMedium}>{text}</Txt>
+      </View>
+      <View style={[styles.rowEnd, { gap: w * 0.04 }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: w * 0.03, flexShrink: 1 }}>
+          <BookArtView c={c} coverW={w * 0.14} markW={w * 0.16} />
+          <View style={{ flexShrink: 1, gap: w * 0.006 }}>
+            {stats.bookTitle ? (
+              <Txt c={c} size={w * 0.042} lh={w * 0.05} font={FONTS.serifBold} lines={2}>{stats.bookTitle}</Txt>
+            ) : null}
+            {stats.bookAuthor ? (
+              <Txt c={c} size={w * 0.032} font={FONTS.uiMedium} tone="secondary" lines={1}>{stats.bookAuthor}</Txt>
+            ) : null}
+          </View>
+        </View>
+        <Signature c={c} />
+      </View>
+    </>
+  );
+}
+
 // ── BOOKMARK: a paper sticker with a coral tassel ────────────────────────────
 // Brings its own paper, in the colour picked (cream, ink or coral), so it reads
 // on any photo.
@@ -615,6 +666,7 @@ const LAYOUTS: Record<CardLayout, (p: { c: Ctx }) => ReactNode> = {
   week: Week,
   pb: PersonalBest,
   bookmark: Bookmark,
+  quote: QuoteCard,
 };
 
 const styles = StyleSheet.create({
