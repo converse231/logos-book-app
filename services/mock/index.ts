@@ -75,6 +75,11 @@ let _notifSettings: NotificationSettings = {
 // screen is still there when another reads it, the way the server would behave.
 // Per set, mirroring open_pouch(p_set) — a pouch is bought for one shelf.
 const MOCK_CURIO_KEYS: Record<CurioSetId, string[]> = {
+  mark: [
+    'mark-origin', 'mark-anime', 'mark-blueprint', 'mark-clay', 'mark-halftone',
+    'mark-noir', 'mark-nouveau', 'mark-pixel', 'mark-punk', 'mark-rubberhose',
+    'mark-watercolor', 'mark-woodblock', 'mark-illuminated',
+  ],
   found: [
     'acorn-gold', 'berries', 'chamomile', 'clover', 'egg', 'feather', 'lantern',
     'leaf', 'moonflower', 'mushroom', 'pebble', 'pinecone', 'snail',

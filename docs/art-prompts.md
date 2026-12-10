@@ -706,10 +706,17 @@ If the frames still look alike, regenerate rather than accept it. Lean, height a
 Done 2026-11-18: every lit day except `day-1` (a match: needs its own pair). `broken.png` has no flame, only smoke, so skip it. The book edit does not have to match the painting's page lines exactly; the script separates the flame from redrawn pages.
 
 ---
+
+## 5. Curio set four: bookmarks
+
+Moved to its own file: [`bookmark-prompts.md`](bookmark-prompts.md) (one bookmark, thirteen art-style universes).
+
+---
 ## Checklist before saving
 
 - **Background:** open the PNG. It must be transparent, not black or paper. If it isn't, regenerate with "transparent PNG, alpha background" or remove the background first.
 - **Badges:** nothing (sparks, flying pages) crosses the circle. Badges sit inside a round frame.
 - **Flames:** the base of the book sits low in the canvas and nothing is cropped at the top. All 12 share one ground line.
 - **Closet items:** made by EDITING `base-neutral.png`; saved as `dressed-<slot>-<key>.png`; Q unchanged apart from the item; no colours matching his orange or cream where the item touches him.
+- **Bookmarks (set four):** see the shelf check in `bookmark-prompts.md`.
 - **File name** exactly as in the heading, lowercase, `.png`.

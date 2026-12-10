@@ -40,13 +40,23 @@ export const EPIC_KEYS = [
   'epic-sword', 'epic-thread', 'epic-wing',
 ] as const;
 
+/** Set four: one bookmark, drawn as it exists in thirteen universes, each in its
+ *  own art style (docs/bookmark-prompts.md). Prefixed `mark-`. Shelf order: the
+ *  home world first, the rare-looking illuminated one last, the rest A–Z. */
+export const MARK_KEYS = [
+  'mark-origin', 'mark-anime', 'mark-blueprint', 'mark-clay', 'mark-halftone',
+  'mark-noir', 'mark-nouveau', 'mark-pixel', 'mark-punk', 'mark-rubberhose',
+  'mark-watercolor', 'mark-woodblock', 'mark-illuminated',
+] as const;
+
 export type CurioKey =
   | (typeof FOUND_KEYS)[number]
   | (typeof LIT_KEYS)[number]
-  | (typeof EPIC_KEYS)[number];
+  | (typeof EPIC_KEYS)[number]
+  | (typeof MARK_KEYS)[number];
 
 /** Every key, all sets, for looking one up without knowing where it lives. */
-export const CURIO_KEYS: readonly CurioKey[] = [...FOUND_KEYS, ...LIT_KEYS, ...EPIC_KEYS];
+export const CURIO_KEYS: readonly CurioKey[] = [...MARK_KEYS, ...FOUND_KEYS, ...LIT_KEYS, ...EPIC_KEYS];
 
 export interface CurioDef {
   name: string;
@@ -260,6 +270,75 @@ export const CURIOS: Record<CurioKey, CurioDef> = {
     blurb: "Fine until it wasn't.",
     art: require('@/assets/curio/epic-wing.webp'),
   },
+
+  // ── Set four ───────────────────────────────────────────────────────────────
+  // One bookmark in thirteen universes. The name is the world, not the object:
+  // the object is always the same bookmark.
+  'mark-origin': {
+    name: 'Home World',
+    blurb: 'The one the others keep echoing.',
+    art: require('@/assets/curio/mark-origin.webp'),
+  },
+  'mark-anime': {
+    name: 'Cel Shine',
+    blurb: 'Sparkles when it is about to be important.',
+    art: require('@/assets/curio/mark-anime.webp'),
+  },
+  'mark-blueprint': {
+    name: 'Drafting Table',
+    blurb: 'Built to a tolerance of one page.',
+    art: require('@/assets/curio/mark-blueprint.webp'),
+  },
+  'mark-clay': {
+    name: 'Plasticine',
+    blurb: 'Still has a thumbprint on the back.',
+    art: require('@/assets/curio/mark-clay.webp'),
+  },
+  'mark-halftone': {
+    name: 'Newsprint',
+    blurb: 'Printed four colours slightly out of register.',
+    art: require('@/assets/curio/mark-halftone.webp'),
+  },
+  'mark-noir': {
+    name: 'Rain City',
+    blurb: 'It has seen things between chapters.',
+    art: require('@/assets/curio/mark-noir.webp'),
+  },
+  'mark-nouveau': {
+    name: 'Belle Époque',
+    blurb: 'Every line on it is in no hurry.',
+    art: require('@/assets/curio/mark-nouveau.webp'),
+  },
+  'mark-pixel': {
+    name: 'Sixteen-Bit',
+    blurb: 'Press start to keep reading.',
+    art: require('@/assets/curio/mark-pixel.webp'),
+  },
+  'mark-punk': {
+    name: 'Photocopy Riot',
+    blurb: 'Held together with a safety pin, on purpose.',
+    art: require('@/assets/curio/mark-punk.webp'),
+  },
+  'mark-rubberhose': {
+    name: 'Inkwell',
+    blurb: 'Bounces when nobody is looking.',
+    art: require('@/assets/curio/mark-rubberhose.webp'),
+  },
+  'mark-watercolor': {
+    name: 'Wet Edges',
+    blurb: 'Painted before the page had time to dry.',
+    art: require('@/assets/curio/mark-watercolor.webp'),
+  },
+  'mark-woodblock': {
+    name: 'Floating World',
+    blurb: 'Carved once, printed by a thousand hands.',
+    art: require('@/assets/curio/mark-woodblock.webp'),
+  },
+  'mark-illuminated': {
+    name: 'Illuminated',
+    blurb: 'Gold leaf does not fade. It waits.',
+    art: require('@/assets/curio/mark-illuminated.webp'),
+  },
 };
 
 /**
@@ -291,7 +370,27 @@ export interface CurioSet {
   scrim: number;
 }
 
+/** bg-meadow is the brightest painting in the set (green-gold afternoon), so it
+ *  needs the heaviest scrim: 0.70 keeps the 72% cream subtitle above 4.5:1 over
+ *  the title band even against its brightest pixels. Re-measure when
+ *  bg-multiverse replaces it. */
+const SCRIM_MARK = 0.7;
+
 export const SETS: readonly CurioSet[] = [
+  // First on purpose (owner, 2026-12-10): the newest shelf is the one the page
+  // opens on. Order here is page order; nothing else depends on it.
+  {
+    id: 'mark',
+    name: 'Many worlds',
+    short: 'MANY WORLDS',
+    sub: 'The same bookmark, kept in every world that reads.',
+    done: 'All thirteen found. Copies polish them from here.',
+    keys: MARK_KEYS,
+    // ponytail: bg-meadow (green, the one free colour temperature) stands in
+    // until docs/bookmark-prompts.md's bg-multiverse is painted. Scrim: SCRIM_MARK.
+    bg: require('@/assets/curio/bg-meadow.webp'),
+    scrim: SCRIM_MARK,
+  },
   {
     id: 'found',
     name: 'The forest floor',
@@ -334,6 +433,7 @@ export const SETS: readonly CurioSet[] = [
 export function setOf(key: string): CurioSetId {
   if (key.startsWith('lit-')) return 'lit';
   if (key.startsWith('epic-')) return 'epic';
+  if (key.startsWith('mark-')) return 'mark';
   return 'found';
 }
 
