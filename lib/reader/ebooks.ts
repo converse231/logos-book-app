@@ -2,9 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 
-// EPUB files imported into the in-app reader. They live ONLY on this phone
+// EPUB and PDF files imported into the in-app reader. They live ONLY on this phone
 // (owner decision 2026-12-08: no upload, so no storage bill and no hosting of
-// copyrighted files): Documents/books/<userBookId>.epub, plus a small index in
+// copyrighted files): Documents/books/<userBookId>.epub|.pdf, plus a small index in
 // AsyncStorage holding the file and where the reader left off.
 //
 // Keyed by user_books.id, so a second account on the same phone never sees
@@ -58,19 +58,24 @@ export async function getEbook(userBookId: string): Promise<LocalEbook | null> {
 
 export class NotAnEpubError extends Error {}
 
+/** PDFs open in the PDF build of the reader (fixed pages, no highlights). */
+export const isPdfFile = (nameOrUri: string) => /\.pdf$/i.test(nameOrUri);
+
 /**
- * Opens the system file picker and copies the chosen EPUB into Quire's cache,
- * not yet attached to any book. Resolves null when the reader cancels.
+ * Opens the system file picker and copies the chosen EPUB or PDF into Quire's
+ * cache, not yet attached to any book. Resolves null when the reader cancels.
  */
 export async function pickEpubToCache(): Promise<File | null> {
   // Android file managers often label EPUBs as plain binary, so it gets a wider
   // filter and the extension is checked below instead.
   const picked = await File.pickFileAsync({
-    mimeTypes: Platform.OS === 'ios' ? ['application/epub+zip'] : ['application/epub+zip', 'application/octet-stream'],
+    mimeTypes: Platform.OS === 'ios'
+      ? ['application/epub+zip', 'application/pdf']
+      : ['application/epub+zip', 'application/pdf', 'application/octet-stream'],
   });
   if (picked.canceled) return null;
   const src = picked.result;
-  if (!/\.epub$/i.test(src.name)) throw new NotAnEpubError(src.name);
+  if (!/\.(epub|pdf)$/i.test(src.name)) throw new NotAnEpubError(src.name);
   const tmp = new File(Paths.cache, `import-${Date.now()}-${src.name.replace(/[^\w.-]/g, '_')}`);
   await src.copy(tmp);
   return tmp;
@@ -84,7 +89,7 @@ export async function pickEpubToCache(): Promise<File | null> {
  */
 export async function copyIncomingToCache(uri: string): Promise<File> {
   const base = decodeURIComponent(uri.split('/').pop() ?? '').replace(/[^\w.-]/g, '_') || 'book';
-  const name = /\.epub$/i.test(base) ? base : `${base}.epub`;
+  const name = /\.(epub|pdf)$/i.test(base) ? base : `${base}.epub`;
   const src = new File(uri);
   const tmp = new File(Paths.cache, `import-${Date.now()}-${name}`);
   await src.copy(tmp);
@@ -99,16 +104,19 @@ export async function copyIncomingToCache(uri: string): Promise<File> {
   return tmp;
 }
 
-/** Moves a cached EPUB into the book's slot and remembers it. Replaces any earlier file. */
+/** Moves a cached EPUB or PDF into the book's slot and remembers it. Replaces any earlier file. */
 export async function attachEbook(userBookId: string, src: File, name = src.name): Promise<LocalEbook> {
   const dir = new Directory(Paths.document, 'books');
   if (!dir.exists) dir.create({ intermediates: true });
-  const dest = new File(dir, `${userBookId}.epub`);
+  const index = await readIndex();
+  // The earlier file may have the other extension (an EPUB replaced by a PDF).
+  const old = index[userBookId] ? new File(index[userBookId].fileUri) : null;
+  if (old?.exists) old.delete();
+  const dest = new File(dir, `${userBookId}.${isPdfFile(src.name) ? 'pdf' : 'epub'}`);
   if (dest.exists) dest.delete();
   await src.move(dest);
 
   const entry: LocalEbook = { fileUri: dest.uri, name, cfi: null, fraction: 0, importedAt: Date.now() };
-  const index = await readIndex();
   index[userBookId] = entry;
   await writeIndex(index);
   return entry;

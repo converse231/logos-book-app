@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import {
-  ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleProp, StyleSheet, Switch,
-  Text, TextInput, View, ViewStyle,
+  ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleProp, StyleSheet, Switch,
+  Text, View, ViewStyle,
 } from 'react-native';
-import { useFocusEffect, usePreventRemove, useRouter, type Href } from 'expo-router';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTabBarSpace } from '@/theme/layout';
 import { useFabScroll } from '@/components/navigation/fabDock';
 import Animated, {
-  Easing,
   FadeIn,
   FadeOut,
   useAnimatedStyle,
@@ -21,7 +20,6 @@ import { EASE } from '@/theme/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { AppIcon, type IconTint } from '@/components/shared/AppIcon';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { BORDER_WIDTH, FONTS, RADIUS } from '@/theme/tokens';
@@ -30,11 +28,12 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { useApi } from '@/services/ApiContext';
 import { useAppStore } from '@/stores/appStore';
 import { NotificationSettings, ThemePref, UserProfile } from '@/services/types';
-import { registerForPushNotifications } from '@/lib/notifications';
+import { notificationsBlocked, registerForPushNotifications } from '@/lib/notifications';
 import { openPrivacyPolicy } from '@/lib/legal';
+import { loadReaderPrefs, saveReaderPrefs } from '@/lib/reader/ebooks';
+import { resetTips } from '@/lib/tips';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { Card } from '@/components/shared/Card';
-import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { Reveal } from '@/components/shared/Reveal';
 import { ScreenHeader } from '@/components/shared/ScreenHeader';
 import { Kicker } from '@/components/shared/Kicker';
@@ -45,10 +44,19 @@ const THEME_OPTIONS: { key: ThemePref; label: string; icon: keyof typeof Ionicon
   { key: 'system', label: 'System', icon: 'phone-portrait-outline' },
 ];
 
-// Settings (blueprint Section 3). Theme, display name/username, and notification
-// placeholder. Writing profile calls api.updateProfile; theme is local via appStore.
+// Settings. Order: who you are (one row; editing is its own screen), how it
+// looks, how reading behaves, what it tells you, the account, then the one
+// destructive action on its own.
+//
+// Revamped 2026-12-10 after a visual critique: the profile FORM used to fill the
+// first screen, so theme and notifications (what people come here for) sat below
+// the fold; off switches were ~1.1:1 against the card; the reader's own settings
+// lived only inside the reader.
 const ROWS_IN = FadeIn.duration(200).easing(EASE.out);
 const ROWS_OUT = FadeOut.duration(140);
+// A switch's thumb: cream in both modes, so it reads on the coral (on) and on
+// the grey (off) track alike.
+const THUMB = '#FCF8ED';
 
 export default function Settings() {
   const t = useTheme();
@@ -63,24 +71,20 @@ export default function Settings() {
   const setThemePref = useAppStore((s) => s.setTheme);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [displayName, setDisplayName] = useState('');
-  const [username, setUsername] = useState('');
-  const [bio, setBio] = useState('');
   const [notif, setNotif] = useState<NotificationSettings | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [autoTrack, setAutoTrack] = useState(false);
+  const [tipsReset, setTipsReset] = useState(false);
+  const [busy, setBusy] = useState<'export' | 'delete' | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      api.getProfile().then((p) => {
-        if (!alive) return;
-        setProfile(p);
-        setDisplayName(p.displayName ?? '');
-        setUsername(p.username ?? '');
-        setBio(p.bio ?? '');
-      }).catch(() => {});
+      api.getProfile().then((p) => alive && setProfile(p)).catch(() => {});
       api.getNotificationSettings().then((n) => alive && setNotif(n)).catch(() => {});
+      // Re-checked on every focus: the fix happens in the phone's Settings app.
+      notificationsBlocked().then((b) => alive && setBlocked(b));
+      loadReaderPrefs().then((p) => alive && setAutoTrack(p.autoTrack));
       return () => { alive = false; };
     }, [api])
   );
@@ -93,63 +97,25 @@ export default function Settings() {
     setNotif({ ...notif, ...patch });
     Haptics.selectionAsync();
     try {
-      if (patch.enabled === true) registerForPushNotifications(api); // fire-and-forget
+      if (patch.enabled === true) {
+        registerForPushNotifications(api).finally(() => notificationsBlocked().then(setBlocked));
+      }
       await api.updateNotificationSettings(patch);
     } catch {
       setNotif(prev);
     }
   };
 
-  const saveProfile = async () => {
-    if (saving) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    setSaving(true);
-    try {
-      const updated = await api.updateProfile({ displayName: displayName.trim(), username: username.trim(), bio: bio.trim() || null });
-      setProfile(updated);
-    } catch (e: any) {
-      console.warn('[settings] updateProfile failed', e);
-      const msg = String(e?.message ?? '');
-      if (e?.code === '23505' || (/duplicate|unique/i.test(msg) && /username/i.test(msg))) {
-        setUsernameError('That username is taken.');
-      } else {
-        Alert.alert("Couldn't save", 'Your changes were not saved. Check your connection and try again.');
-      }
-    } finally {
-      setSaving(false);
-    }
+  const toggleAutoTrack = async (v: boolean) => {
+    Haptics.selectionAsync();
+    setAutoTrack(v);
+    saveReaderPrefs({ ...(await loadReaderPrefs()), autoTrack: v });
   };
 
-  const [busy, setBusy] = useState<'export' | 'delete' | null>(null);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-
-  const changeAvatar = async () => {
-    if (uploadingAvatar) return;
+  const showTipsAgain = async () => {
     Haptics.selectionAsync();
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Photo access needed', 'Enable photo access in Settings to choose a picture.');
-      return;
-    }
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.5,
-      base64: true,
-    });
-    if (res.canceled || !res.assets[0]?.base64) return;
-    setUploadingAvatar(true);
-    try {
-      const url = await api.uploadAvatar(res.assets[0].base64);
-      const updated = await api.updateProfile({ avatarUrl: url });
-      setProfile(updated);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (e: any) {
-      Alert.alert('Upload failed', e?.message ?? 'Please try again.');
-    } finally {
-      setUploadingAvatar(false);
-    }
+    await resetTips();
+    setTipsReset(true);
   };
 
   const signOut = () => {
@@ -238,156 +204,123 @@ export default function Settings() {
     hourTimer.current = setTimeout(flushHour, 600);
   };
 
-  const dirty = profile && (
-    displayName.trim() !== (profile.displayName ?? '') ||
-    username.trim() !== (profile.username ?? '') ||
-    bio.trim() !== (profile.bio ?? '')
-  );
-
-  // Leaving with unsaved profile edits used to discard them silently ("Save
-  // changes" sits mid-page). usePreventRemove catches every way back (button,
-  // swipe, Android back) since Settings is pushed on the profile stack.
-  const [discarding, setDiscarding] = useState(false);
-  usePreventRemove(!!dirty && !discarding, ({ repeat }) => {
-    Alert.alert('Discard changes?', 'Your profile edits haven’t been saved.', [
-      { text: 'Keep editing', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          setDiscarding(true);
-          repeat();
-        },
-      },
-    ]);
-  });
+  const initial = (profile?.displayName ?? 'R').trim().charAt(0).toUpperCase();
 
   return (
     <ScreenBackground>
       <ScrollView {...fabScroll}
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 6, paddingBottom: tabSpace }]}
         showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
       >
         <ScreenHeader title="Settings" style={styles.topBar} />
 
-        {/* Order: who you are, how it looks, what it tells you, the account. Profile
-            was third, under Notifications; Goal was a one-row section duplicating
-            More's "Reading goal" row, so it is gone from here. */}
-        <Reveal index={2}>
-          <SectionTitle label="Profile" t={t} />
-          <Card padded style={styles.profileInputs}>
-            {/* Profile photo */}
-            <Pressable
-              onPress={changeAvatar}
-              accessibilityRole="button"
-              accessibilityLabel="Change profile photo"
-              style={styles.avatarRow}
-            >
-              <View style={styles.avatarBox}>
+        {/* Who you are: one row. The form is its own screen. */}
+        <Reveal index={0}>
+          <Pressable
+            onPress={() => router.push('/(tabs)/profile/edit' as Href)}
+            accessibilityRole="button"
+            accessibilityLabel="Edit profile"
+            accessibilityHint="Photo, name, username and bio"
+          >
+            {({ pressed }) => (
+              <Card padded style={[styles.identity, pressed && { opacity: 0.85 }]}>
                 <View style={[styles.avatar, { backgroundColor: t.accentMuted, borderColor: t.border }]}>
                   {profile?.avatarUrl ? (
                     <Image source={{ uri: profile.avatarUrl }} style={styles.avatarImg} contentFit="cover" />
                   ) : (
-                    <AppIcon name="person" tint="accent" size={34} />
+                    <Text style={[styles.avatarInitial, { color: t.accentText }]}>{initial}</Text>
                   )}
                 </View>
-                <View style={[styles.avatarBadge, { backgroundColor: t.accent, borderColor: t.border }]}>
-                  {uploadingAvatar ? (
-                    <ActivityIndicator size="small" color={t.onAccent} />
-                  ) : (
-                    <Ionicons name="camera" size={14} color={t.onAccent} />
-                  )}
+                <View style={styles.identityText}>
+                  <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>{profile?.displayName ?? ' '}</Text>
+                  <Text style={[styles.handle, { color: t.textSec }]} numberOfLines={1}>
+                    {profile?.username ? `@${profile.username}` : 'Add a username'}
+                  </Text>
                 </View>
-              </View>
-              <Text style={[styles.avatarHint, { color: t.accentText }]}>
-                {uploadingAvatar ? 'Uploading…' : 'Change photo'}
-              </Text>
-            </Pressable>
-
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: t.textSec }]}>Display name</Text>
-              <TextInput
-                value={displayName}
-                onChangeText={setDisplayName}
-                placeholder="Your name"
-                placeholderTextColor={t.textTer}
-                style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bgTer }]}
-                maxLength={40}
-                returnKeyType="next"
-                accessibilityLabel="Display name"
-              />
-            </View>
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: t.textSec }]}>Username</Text>
-              <View style={[styles.input, styles.usernameRow, { borderColor: t.border, backgroundColor: t.bgTer }]}>
-                <Text style={[styles.atSign, { color: t.textSec }]}>@</Text>
-                <TextInput
-                  value={username}
-                  onChangeText={(v) => {
-                    setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ''));
-                    setUsernameError(null);
-                  }}
-                  placeholder="username"
-                  placeholderTextColor={t.textTer}
-                  style={[styles.usernameInput, { color: t.text }]}
-                  maxLength={30}
-                  autoCapitalize="none"
-                  returnKeyType="done"
-                  accessibilityLabel="Username"
-                />
-              </View>
-              {usernameError ? (
-                <Text style={[styles.fieldError, { color: t.danger }]} accessibilityLiveRegion="polite">{usernameError}</Text>
-              ) : null}
-            </View>
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: t.textSec }]}>Bio</Text>
-              <TextInput
-                value={bio}
-                onChangeText={setBio}
-                placeholder="A line about your reading life"
-                placeholderTextColor={t.textTer}
-                style={[styles.bioInput, { color: t.text, borderColor: t.border, backgroundColor: t.bgTer }]}
-                maxLength={160}
-                multiline
-                accessibilityLabel="Bio"
-              />
-              <Text style={[styles.bioCount, { color: t.textTer }]}>{bio.length}/160</Text>
-            </View>
-            {dirty ? <PrimaryButton label="Save changes" onPress={saveProfile} loading={saving} /> : null}
-          </Card>
+                <View style={[styles.editPill, { borderColor: t.border }]}>
+                  <Text style={[styles.editPillText, { color: t.text }]}>Edit</Text>
+                </View>
+              </Card>
+            )}
+          </Pressable>
         </Reveal>
-        <Reveal index={0}>
+
+        <Reveal index={1}>
           <SectionTitle label="Appearance" t={t} />
           <Card padded={false}>
             <ThemeSegment value={themePref} onChange={setThemePref} t={t} />
           </Card>
         </Reveal>
 
-        <Reveal index={1}>
+        <Reveal index={2}>
+          <SectionTitle label="Reading" t={t} />
+          <Card padded={false}>
+            <ToggleRow
+              icon="book-outline"
+              title="Always track reads"
+              sub="In the reader, skip “Track this read?” and time every read"
+              value={autoTrack}
+              onToggle={toggleAutoTrack}
+              t={t}
+            />
+            <Pressable
+              onPress={showTipsAgain}
+              disabled={tipsReset}
+              accessibilityRole="button"
+              accessibilityLabel="Show tips again"
+              accessibilityHint="Each screen’s first-time tip shows once more"
+              style={({ pressed }) => [styles.menuRow, { borderBottomWidth: 0 }, pressed && { opacity: 0.7 }]}
+            >
+              <AppIcon name="help-circle-outline" tint="muted" size={20} color={t.textSec} />
+              <View style={styles.rowText}>
+                <Text style={[styles.rowTitle, { color: t.text }]}>Show tips again</Text>
+                <Text style={[styles.rowSub, { color: t.textSec }]}>
+                  {tipsReset ? 'Done. Each screen will explain itself once more.' : 'The first-time tips on each screen'}
+                </Text>
+              </View>
+              {tipsReset ? <Ionicons name="checkmark" size={20} color={t.accentText} /> : null}
+            </Pressable>
+          </Card>
+        </Reveal>
+
+        <Reveal index={3}>
           <SectionTitle label="Notifications" t={t} />
           <Card padded={false}>
-            <NotifRow
+            <ToggleRow
               icon="notifications-outline"
-              title="Enable notifications"
+              title="Notifications"
               sub="Streak saves, reminders, and your reading wins"
               value={notif?.enabled ?? false}
               onToggle={(v) => patchNotif({ enabled: v })}
               t={t}
+              last={!notif?.enabled}
             />
+            {/* On in Quire, off in the phone: say so, and offer the way out. */}
+            {notif?.enabled && blocked ? (
+              <Pressable
+                onPress={() => Linking.openSettings()}
+                accessibilityRole="button"
+                accessibilityLabel="Notifications are blocked for Quire. Open your phone's settings"
+                style={({ pressed }) => [styles.blocked, { backgroundColor: t.emberMuted, borderBottomColor: t.border }, pressed && { opacity: 0.8 }]}
+              >
+                <Ionicons name="alert-circle" size={20} color={t.ember} />
+                <Text style={[styles.blockedText, { color: t.text }]}>
+                  Your phone is blocking Quire’s notifications. <Text style={{ color: t.accentText, fontFamily: FONTS.uiBold }}>Open settings</Text>
+                </Text>
+              </Pressable>
+            ) : null}
             {/* The per-type rows fade in (200ms) and out (140ms, faster) with the
                 master switch, instead of the card resizing in one frame. */}
             {notif?.enabled ? (
               <Animated.View entering={reduce ? undefined : ROWS_IN} exiting={reduce ? undefined : ROWS_OUT}>
-                <NotifRow
+                <ToggleRow
                   icon="alarm-outline"
                   title="Daily reminder"
-                  sub={notif.dailyReminder ? `Every day at ${formatHour(notif.dailyReminderHour)}` : 'A nudge to keep your streak'}
+                  sub={notif.dailyReminder ? 'A nudge if you haven’t read yet' : 'A nudge to keep your streak'}
                   value={notif.dailyReminder}
                   onToggle={(v) => patchNotif({ dailyReminder: v })}
                   t={t}
+                  nested={notif.dailyReminder}
                 />
                 {notif.dailyReminder ? (
                   <Animated.View
@@ -395,43 +328,41 @@ export default function Settings() {
                     exiting={reduce ? undefined : ROWS_OUT}
                     style={[styles.hourRow, { borderBottomColor: t.border }]}
                   >
-                    <Text style={[styles.hourLabel, { color: t.textSec }]}>Reminder time</Text>
-                    <View style={styles.hourStepper}>
-                      <Pressable
-                        onPress={() => stepHour(-1)}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel="Earlier"
-                        style={[styles.hourBtn, { borderColor: t.border }]}
-                      >
+                    <Text style={[styles.hourLabel, { color: t.textSec }]}>Remind me at</Text>
+                    {/* One adjustable element for screen readers (swipe up/down),
+                        two buttons for everyone else. */}
+                    <View
+                      style={styles.hourStepper}
+                      accessible
+                      accessibilityRole="adjustable"
+                      accessibilityLabel="Reminder time"
+                      accessibilityValue={{ text: formatHour(notif.dailyReminderHour) }}
+                      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                      onAccessibilityAction={(e) => stepHour(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+                    >
+                      <Pressable onPress={() => stepHour(-1)} hitSlop={6} style={[styles.hourBtn, { borderColor: t.border }]}>
                         <Ionicons name="remove" size={18} color={t.text} />
                       </Pressable>
                       <Text style={[styles.hourValue, { color: t.text }]}>{formatHour(notif.dailyReminderHour)}</Text>
-                      <Pressable
-                        onPress={() => stepHour(1)}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel="Later"
-                        style={[styles.hourBtn, { borderColor: t.border }]}
-                      >
+                      <Pressable onPress={() => stepHour(1)} hitSlop={6} style={[styles.hourBtn, { borderColor: t.border }]}>
                         <Ionicons name="add" size={18} color={t.text} />
                       </Pressable>
                     </View>
                   </Animated.View>
                 ) : null}
-                <NotifRow
+                <ToggleRow
                   icon="flame-outline"
-                  // Ember, not coral: the streak owns that hue everywhere else in
-                  // the app, and this row is about the streak.
+                  // Ember: the streak owns that hue everywhere else in the app.
                   tint="ember"
-                  title="Streak at-risk alerts"
+                  title="Streak at risk"
                   sub="When your streak is about to end tonight"
                   value={notif.atRiskAlerts}
                   onToggle={(v) => patchNotif({ atRiskAlerts: v })}
                   t={t}
                 />
-                <NotifRow
+                <ToggleRow
                   icon="flash-outline"
+                  tint="ember"
                   // Still the `comeback_alerts` column: the toggle outlived the
                   // Comeback Challenge, which streak restores replaced.
                   title="Streak restores"
@@ -440,7 +371,7 @@ export default function Settings() {
                   onToggle={(v) => patchNotif({ comebackAlerts: v })}
                   t={t}
                 />
-                <NotifRow
+                <ToggleRow
                   icon="bulb-outline"
                   title="Reading insights"
                   sub="Personal stats unlocked from your sessions"
@@ -448,7 +379,7 @@ export default function Settings() {
                   onToggle={(v) => patchNotif({ insightAlerts: v })}
                   t={t}
                 />
-                <NotifRow
+                <ToggleRow
                   icon="calendar-outline"
                   title="Weekly digest"
                   sub="Your week in pages and sessions"
@@ -462,88 +393,62 @@ export default function Settings() {
           </Card>
         </Reveal>
 
-
-
         <Reveal index={4}>
           <SectionTitle label="Account" t={t} />
           <Card padded={false}>
             {profile?.email ? (
               <View style={[styles.menuRow, { borderBottomColor: t.border }]}>
                 <AppIcon name="mail" tint="muted" size={20} color={t.textSec} />
-                <View style={styles.emailText}>
-                  <Kicker>Signed in as</Kicker>
-                  <Text style={[styles.menuLabel, { color: t.text }]} numberOfLines={1}>{profile.email}</Text>
+                <View style={styles.rowText}>
+                  <Text style={[styles.rowSub, { color: t.textSec }]}>Signed in as</Text>
+                  <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>{profile.email}</Text>
                 </View>
               </View>
             ) : null}
             {/* Moderation queue. The link is hidden for everyone else, but RLS is
                 the real gate — this is convenience, not security. */}
             {profile?.isAdmin ? (
-              <Pressable
-                onPress={() => router.push('/(tabs)/profile/moderation' as Href)}
-                accessibilityRole="button"
-                accessibilityLabel="Reported reviews"
-                style={({ pressed }) => [styles.menuRow, { borderBottomColor: t.border }, pressed && { opacity: 0.7 }]}
-              >
-                <AppIcon name="flag-outline" tint="muted" size={20} color={t.textSec} />
-                <Text style={[styles.menuLabel, { color: t.text }]}>Reported reviews</Text>
-                <Ionicons name="chevron-forward" size={18} color={t.textTer} />
-              </Pressable>
+              <LinkRow icon="flag-outline" label="Reported reviews" onPress={() => router.push('/(tabs)/profile/moderation' as Href)} t={t} />
             ) : null}
-            <Pressable
-              onPress={openPrivacyPolicy}
-              accessibilityRole="link"
-              accessibilityLabel="Privacy policy"
-              accessibilityHint="Opens in your browser"
-              style={({ pressed }) => [styles.menuRow, { borderBottomColor: t.border }, pressed && { opacity: 0.7 }]}
-            >
-              <AppIcon name="reader" tint="muted" size={20} color={t.textSec} />
-              <Text style={[styles.menuLabel, { color: t.text }]}>Privacy policy</Text>
-              <Ionicons name="open-outline" size={17} color={t.textTer} />
-            </Pressable>
-            <Pressable
+            <LinkRow
+              icon="download"
+              label={busy === 'export' ? 'Preparing export…' : 'Export my data'}
               onPress={exportData}
               disabled={!!busy}
-              accessibilityRole="button"
-              accessibilityLabel="Export my data"
-              style={({ pressed }) => [styles.menuRow, { borderBottomColor: t.border }, pressed && { opacity: 0.7 }]}
-            >
-              <AppIcon name="download" tint="muted" size={20} color={t.textSec} />
-              <Text style={[styles.menuLabel, { color: t.text }]}>
-                {busy === 'export' ? 'Preparing export…' : 'Export my data'}
-              </Text>
-              {busy === 'export' ? <ActivityIndicator size="small" color={t.textSec} /> : null}
-            </Pressable>
-            <Pressable
-              onPress={signOut}
-              accessibilityRole="button"
-              accessibilityLabel="Sign out"
-              style={({ pressed }) => [styles.menuRow, { borderBottomWidth: 0 }, pressed && { opacity: 0.7 }]}
-            >
-              <AppIcon name="log-out" tint="muted" size={20} color={t.text} />
-              <Text style={[styles.menuLabel, { color: t.text }]}>Sign out</Text>
-            </Pressable>
+              trailing={busy === 'export' ? <ActivityIndicator size="small" color={t.textSec} /> : null}
+              t={t}
+            />
+            <LinkRow
+              icon="reader"
+              label="Privacy policy"
+              onPress={openPrivacyPolicy}
+              hint="Opens in your browser"
+              trailing={<Ionicons name="open-outline" size={17} color={t.textTer} />}
+              role="link"
+              t={t}
+            />
+            <LinkRow icon="log-out" label="Sign out" onPress={signOut} trailing={null} t={t} last />
           </Card>
         </Reveal>
 
+        {/* The one irreversible action, apart and in danger red. */}
         <Reveal index={5}>
-          <View style={styles.dangerGap} />
-          <SectionTitle label="Danger zone" t={t} />
-          <Card padded={false}>
-            <Text style={[styles.dangerNote, { color: t.textSec }]}>
-              Permanently deletes your account, shelf, sessions and reviews.
-            </Text>
+          <Card padded={false} style={styles.dangerCard}>
             <Pressable
               onPress={deleteAccount}
               disabled={!!busy}
               accessibilityRole="button"
               accessibilityLabel="Delete account"
+              accessibilityHint="Permanently deletes your account, shelf, sessions and reviews"
               style={({ pressed }) => [styles.menuRow, { borderBottomWidth: 0 }, pressed && { opacity: 0.7 }]}
             >
               <AppIcon name="trash" tint="danger" size={20} />
-              <Text style={[styles.menuLabel, { color: t.danger }]}>
-                {busy === 'delete' ? 'Deleting…' : 'Delete account'}
-              </Text>
+              <View style={styles.rowText}>
+                <Text style={[styles.rowTitle, { color: t.danger }]}>
+                  {busy === 'delete' ? 'Deleting…' : 'Delete account'}
+                </Text>
+                <Text style={[styles.rowSub, { color: t.textSec }]}>Permanently deletes your account, shelf, sessions and reviews</Text>
+              </View>
               {busy === 'delete' ? <ActivityIndicator size="small" color={t.danger} /> : null}
             </Pressable>
           </Card>
@@ -556,7 +461,6 @@ export default function Settings() {
     </ScreenBackground>
   );
 }
-
 
 // The app's version from app.json (expo-constants), not expo-application:
 // in Expo Go the latter reports Expo Go's own version. The native build number
@@ -682,7 +586,7 @@ function Fade({
   );
 }
 
-function NotifRow({
+function ToggleRow({
   icon,
   tint,
   title,
@@ -691,10 +595,10 @@ function NotifRow({
   onToggle,
   t,
   last = false,
+  nested = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
-  /** Which painted variant to ask for. AppIcon falls back to the font glyph when
-   *  that art doesn't exist, so a row upgrades the moment its file lands. */
+  /** Painted variant; muted ink unless the row is about the streak (ember). */
   tint?: IconTint;
   title: string;
   sub: string;
@@ -702,24 +606,56 @@ function NotifRow({
   onToggle: (v: boolean) => void;
   t: ReturnType<typeof useTheme>;
   last?: boolean;
+  /** A sub-row follows (the reminder time): no divider between them. */
+  nested?: boolean;
 }) {
   return (
-    <View style={[styles.notifRow, { borderBottomColor: t.border }, last && { borderBottomWidth: 0 }]}>
-      <AppIcon name={icon} tint={tint ?? 'accent'} size={20} color={t.accentText} />
-      <View style={styles.notifText}>
-        <Text style={[styles.notifTitle, { color: t.text }]}>{title}</Text>
-        <Text style={[styles.notifSub, { color: t.textSec }]}>{sub}</Text>
+    <View style={[styles.menuRow, { borderBottomColor: t.border }, (last || nested) && { borderBottomWidth: 0 }]}>
+      <AppIcon name={icon} tint={tint ?? 'muted'} size={20} color={tint === 'ember' ? t.ember : t.textSec} />
+      <View style={styles.rowText}>
+        <Text style={[styles.rowTitle, { color: t.text }]}>{title}</Text>
+        <Text style={[styles.rowSub, { color: t.textSec }]}>{sub}</Text>
       </View>
       <Switch
         value={value}
         onValueChange={onToggle}
         accessibilityLabel={title}
         accessibilityHint={sub}
-        trackColor={{ false: t.bgTer, true: t.accent }}
-        thumbColor={t.text}
-        ios_backgroundColor={t.bgTer}
+        // Off used to be bgTer on a bgSec card: ~1.1:1, a switch you could not
+        // see. textTer clears the 3:1 non-text minimum in both modes.
+        trackColor={{ false: t.textTer, true: t.accent }}
+        ios_backgroundColor={t.textTer}
+        thumbColor={THUMB}
       />
     </View>
+  );
+}
+
+function LinkRow({ icon, label, onPress, t, hint, trailing, disabled, role = 'button', last = false }: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+  t: ReturnType<typeof useTheme>;
+  hint?: string;
+  /** Defaults to a chevron; null for none. */
+  trailing?: React.ReactNode;
+  disabled?: boolean;
+  role?: 'button' | 'link';
+  last?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole={role}
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      style={({ pressed }) => [styles.menuRow, { borderBottomColor: t.border }, last && { borderBottomWidth: 0 }, pressed && { opacity: 0.7 }]}
+    >
+      <AppIcon name={icon} tint="muted" size={20} color={t.textSec} />
+      <Text style={[styles.rowTitle, styles.rowFlex, { color: t.text }]}>{label}</Text>
+      {trailing === undefined ? <Ionicons name="chevron-forward" size={18} color={t.textTer} /> : trailing}
+    </Pressable>
   );
 }
 
@@ -732,12 +668,18 @@ function formatHour(h: number): string {
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 18, gap: 12 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
-  title: { fontFamily: FONTS.uiBold, fontSize: 18 },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   sectionTitle: { marginTop: 14, marginBottom: 10, marginLeft: 4 },
-  dangerGap: { height: 20 },
-  dangerNote: { fontFamily: FONTS.uiRegular, fontSize: 13, paddingHorizontal: 16, paddingTop: 14 },
-  emailText: { flex: 1, gap: 2 },
+
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: { width: 56, height: 56, borderRadius: RADIUS.md, borderWidth: 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarImg: { width: '100%', height: '100%' },
+  avatarInitial: { fontFamily: FONTS.serifBold, fontSize: 24 },
+  identityText: { flex: 1, gap: 2 },
+  name: { fontFamily: FONTS.serifBold, fontSize: 19 },
+  handle: { fontFamily: FONTS.mono, fontSize: 12.5 },
+  editPill: { height: 34, paddingHorizontal: 14, borderRadius: RADIUS.full, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
+  editPillText: { fontFamily: FONTS.uiBold, fontSize: 13 },
 
   themePickerPad: { padding: 6 },
   // No `gap` here: the pill is positioned in thirds of the row's width, so a gap
@@ -746,54 +688,33 @@ const styles = StyleSheet.create({
   themeThumb: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: RADIUS.md, borderWidth: 1 },
   themeOption: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14 },
   themeIcon: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
-  center: { alignItems: 'center', justifyContent: 'center' },
-  themeLabel: { fontFamily: FONTS.uiSemiBold, fontSize: 12 },
-
-  notifRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  notifText: { flex: 1, gap: 2 },
-  notifTitle: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
-  notifSub: { fontFamily: FONTS.uiRegular, fontSize: 12 },
-  hourRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  hourLabel: { fontFamily: FONTS.uiMedium, fontSize: 14 },
-  hourStepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  hourBtn: { width: 34, height: 34, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
-  hourValue: { fontFamily: FONTS.mono, fontSize: 14, minWidth: 76, textAlign: 'center' },
-
-  profileInputs: { gap: 18 },
-  avatarRow: { alignItems: 'center', alignSelf: 'center', gap: 8 },
-  avatarBox: { width: 80, height: 80 },
-  avatar: { width: 80, height: 80, borderRadius: RADIUS.md, borderWidth: 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  avatarImg: { width: '100%', height: '100%' },
-  avatarBadge: { position: 'absolute', bottom: -4, right: -4, width: 28, height: 28, borderRadius: 14, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  avatarHint: { fontFamily: FONTS.uiSemiBold, fontSize: 13 },
-  inputGroup: { gap: 6 },
-  inputLabel: { fontFamily: FONTS.uiMedium, fontSize: 12, letterSpacing: 0.3 },
-  // One field style for name, username and bio.
-  input: {
-    fontFamily: FONTS.uiSemiBold, fontSize: 17, minHeight: 48, paddingHorizontal: 14,
-    borderWidth: BORDER_WIDTH, borderRadius: RADIUS.md,
-  },
-  usernameRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  atSign: { fontFamily: FONTS.uiSemiBold, fontSize: 17 },
-  usernameInput: { flex: 1, alignSelf: 'stretch', fontFamily: FONTS.uiSemiBold, fontSize: 17, padding: 0 },
-  fieldError: { fontFamily: FONTS.uiMedium, fontSize: 13 },
-  bioInput: {
-    minHeight: 72, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, paddingHorizontal: 14, paddingVertical: 12, marginTop: 4,
-    fontFamily: FONTS.uiMedium, fontSize: 15, textAlignVertical: 'top',
-  },
-  bioCount: { fontFamily: FONTS.mono, fontSize: 11, alignSelf: 'flex-end' },
+  themeLabel: { fontFamily: FONTS.uiSemiBold, fontSize: 13 },
 
   menuRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16,
+    flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 14, minHeight: 56,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  menuLabel: { flex: 1, fontFamily: FONTS.uiMedium, fontSize: 15 },
+  rowText: { flex: 1, gap: 2 },
+  rowFlex: { flex: 1 },
+  rowTitle: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
+  rowSub: { fontFamily: FONTS.uiRegular, fontSize: 13, lineHeight: 18 },
 
+  blocked: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  blockedText: { flex: 1, fontFamily: FONTS.uiMedium, fontSize: 13.5, lineHeight: 19 },
+
+  // Indented to the row text above it: it belongs to "Daily reminder".
+  hourRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingLeft: 50, paddingRight: 16, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  hourLabel: { fontFamily: FONTS.uiMedium, fontSize: 14 },
+  hourStepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  hourBtn: { width: 40, height: 40, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
+  hourValue: { fontFamily: FONTS.mono, fontSize: 14, minWidth: 72, textAlign: 'center', fontVariant: ['tabular-nums'] },
+
+  dangerCard: { marginTop: 22 },
   version: { fontFamily: FONTS.uiRegular, fontSize: 12, textAlign: 'center', marginTop: 8 },
 });

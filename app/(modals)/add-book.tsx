@@ -244,12 +244,12 @@ export default function AddBook() {
           <Pressable
             onPress={() => router.replace('/(modals)/import-epub' as Href)}
             accessibilityRole="button"
-            accessibilityLabel="Add an EPUB file to read in Quire"
+            accessibilityLabel="Add an EPUB or PDF to read in Quire"
             hitSlop={8}
             style={({ pressed }) => [styles.scanRow, pressed && { opacity: 0.7 }]}
           >
             <Ionicons name="document-text-outline" size={18} color={t.accentText} />
-            <Text style={[styles.scanText, { color: t.accentText }]}>Add an EPUB file</Text>
+            <Text style={[styles.scanText, { color: t.accentText }]}>Add an EPUB or PDF</Text>
           </Pressable>
         </View>
 

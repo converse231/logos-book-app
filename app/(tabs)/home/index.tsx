@@ -21,7 +21,6 @@ import { Card } from '@/components/shared/Card';
 import { BookCover } from '@/components/shared/BookCover';
 import { ProgressBar } from '@/components/shared/ProgressBar';
 import { LevelNameBadge } from '@/components/shared/LevelNameBadge';
-import { Q } from '@/components/shared/Q';
 import { JarButton } from '@/components/jar/JarButton';
 import { getSeenFireflies } from '@/lib/jarSeen';
 import { StreakHero } from '@/components/home/StreakHero';
@@ -215,11 +214,6 @@ export default function Home() {
   const booksFinished = stats.booksFinished;
   const goalPct = data.goal ? Math.min(1, booksFinished / data.goal.goalBooks) : 0;
   const initials = (data.user.displayName ?? 'R').trim().charAt(0).toUpperCase();
-  // Q's mood in the no-active-book state: worried when the streak is at risk,
-  // sleepy late at night (matches the "Reading late?" greeting), else a shrug.
-  const nightHour = new Date().getHours();
-  const isNight = nightHour >= 22 || nightHour < 5;
-  const emptyQ = data.streak.isAtRisk ? 'concerned' : isNight ? 'sleepy' : 'shrug';
   // Daily check-in: every local-date with a session (heatmapDays covers all read
   // days; recentSessions is only the last 7 sessions, so multi-session days there
   // drop earlier read days off the week strip).
@@ -393,21 +387,48 @@ export default function Home() {
               <StartButton onPress={() => router.push(`/session/${data.activeBook!.id}` as Href)} />
             </Card>
           ) : (
-            <Card padded style={styles.emptyActive}>
-              <Q expression={emptyQ} size={88} />
-              <Text style={[styles.emptyText, { color: t.textSec }]}>
-                No active book. Add one from your library to start a session.
-              </Text>
-              <PressBlock
-                onPress={() => router.push('/(modals)/add-book' as Href)}
-                accessibilityLabel="Add a book"
-                emphasis="primary"
-                radius={RADIUS.lg}
-                style={[styles.emptyCta, { backgroundColor: t.accent, borderColor: t.border }]}
+            // Nothing marked Reading. One compact row in the same shape as the
+            // Continue-reading card, so the screen keeps its rhythm. It was a
+            // 250pt block with a second fox (the banner already has one) and an
+            // "Add a book" button, the wrong ask for someone with a full shelf:
+            // the usual case is books waiting, none started.
+            <Card padded>
+              <Pressable
+                onPress={() =>
+                  router.push(
+                    (tbrBooks.length
+                      ? '/(tabs)/library?status=tbr'
+                      : shelf.length
+                      ? '/(tabs)/library'
+                      : '/(modals)/add-book') as Href,
+                  )
+                }
+                accessibilityRole="button"
+                accessibilityLabel={
+                  tbrBooks.length
+                    ? `Pick your next read. ${tbrBooks.length} on your To be read shelf`
+                    : shelf.length ? 'Pick your next read from your library' : 'Add your first book'
+                }
+                style={({ pressed }) => [styles.bookRow, pressed && { opacity: 0.7 }]}
               >
-                <Ionicons name="add" size={18} color={t.onAccent} />
-                <Text style={[styles.emptyCtaText, { color: t.onAccent }]}>Add a book</Text>
-              </PressBlock>
+                <View style={[styles.emptyCover, { borderColor: t.textTer }]}>
+                  <Ionicons name="add" size={22} color={t.textSec} />
+                </View>
+                <View style={styles.bookInfo}>
+                  <Text style={[styles.kicker, styles.kickerTight, { color: t.textSec }]}>NOTHING IN PROGRESS</Text>
+                  <Text style={[styles.emptyTitle, { color: t.text }]}>
+                    {shelf.length ? 'Pick your next read' : 'Add your first book'}
+                  </Text>
+                  <Text style={[styles.emptyText, { color: t.textSec }]} numberOfLines={2}>
+                    {tbrBooks.length
+                      ? `${tbrBooks.length} ${tbrBooks.length === 1 ? 'book' : 'books'} waiting on your To be read shelf`
+                      : shelf.length
+                      ? 'Choose one from your library to start a session'
+                      : 'Search, scan a barcode, or import an EPUB'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={t.textTer} style={styles.bookChev} />
+              </Pressable>
             </Card>
           )}
         </View>
@@ -454,7 +475,7 @@ export default function Home() {
             <SectionHeader
               title="Up next"
               actionLabel={tbrBooks.length > 0 ? 'See all' : undefined}
-              onAction={tbrBooks.length > 0 ? () => router.push('/(tabs)/library/tbr' as Href) : undefined}
+              onAction={tbrBooks.length > 0 ? () => router.navigate('/(tabs)/library?status=tbr' as Href) : undefined}
             />
             <Carousel>
               {tbrBooks.map((b) => (
@@ -636,6 +657,7 @@ const styles = StyleSheet.create({
 
   kicker: { fontFamily: FONTS.uiBold, fontSize: 11, letterSpacing: 1.2, marginBottom: 12 },
   bookRow: { flexDirection: 'row', gap: 14 },
+  kickerTight: { marginBottom: 0 },
   bookChev: { alignSelf: 'center' },
   bookInfo: { flex: 1, gap: 3, justifyContent: 'center' },
   bookTitle: { fontFamily: FONTS.uiSemiBold, fontSize: 17, lineHeight: 22 },
@@ -654,10 +676,9 @@ const styles = StyleSheet.create({
   },
   startBtnSpacing: { marginTop: 16 },
   startBtnText: { fontFamily: FONTS.uiBold, fontSize: 15, letterSpacing: 1, ...NO_FONT_PAD },
-  emptyActive: { gap: 14, alignItems: 'center' },
-  emptyText: { fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  emptyCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20, minHeight: 52, borderRadius: RADIUS.lg, borderWidth: BORDER_WIDTH_THICK },
-  emptyCtaText: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
+  emptyCover: { width: 52, height: 78, borderRadius: RADIUS.sm, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { fontFamily: FONTS.serifBold, fontSize: 18, lineHeight: 22, marginTop: 2 },
+  emptyText: { fontFamily: FONTS.uiRegular, fontSize: 13, lineHeight: 18, marginTop: 2 },
 
   // Extra air above titled sections (18 + 10) so cards and sections stop running
   // together at one even gap; cards keep the plain 18.

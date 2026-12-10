@@ -158,7 +158,7 @@ export default function Profile() {
           {/* Name, photo and bio are edited in Settings; say so here instead of
               hiding it behind the gear. */}
           <Pressable
-            onPress={() => router.push('/(tabs)/profile/settings' as Href)}
+            onPress={() => router.push('/(tabs)/profile/edit' as Href)}
             accessibilityRole="button"
             accessibilityLabel="Edit profile"
             style={({ pressed }) => [styles.editBtn, { borderColor: t.border, backgroundColor: t.bgSec }, pressed && { opacity: 0.7 }]}

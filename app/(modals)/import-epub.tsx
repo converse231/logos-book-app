@@ -12,15 +12,16 @@ import { SheetScaffold } from '@/components/shared/SheetScaffold';
 import { BookCover } from '@/components/shared/BookCover';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { Kicker } from '@/components/shared/Kicker';
-import { NotAnEpubError, attachEbook, copyIncomingToCache, pickEpubToCache } from '@/lib/reader/ebooks';
-import { readEpubMeta, sameBook, type EpubMeta } from '@/lib/reader/epubMeta';
+import { NotAnEpubError, attachEbook, copyIncomingToCache, isPdfFile, pickEpubToCache } from '@/lib/reader/ebooks';
+import { readEpubMeta, readPdfMeta, sameBook, type EpubMeta } from '@/lib/reader/epubMeta';
 import { CLASSICS, downloadClassic } from '@/lib/reader/classics';
 import { shortTitle } from '@/lib/reader/gutenberg';
 import { track } from '@/lib/analytics';
+import { FirstTimeTip } from '@/components/tour/FirstTimeTip';
 
 type Failure = 'drm' | 'not-epub' | 'download' | 'add';
 
-// Turns an EPUB file into a book on the shelf, then opens it in the reader.
+// Turns an EPUB or PDF file into a book on the shelf, then opens it in the reader.
 //
 // Three ways in: "Add an EPUB" in the add-book sheet (the system file picker
 // opens straight away), the free classics shelf or the free-books search
@@ -56,6 +57,7 @@ export default function ImportEpub() {
   const [results, setResults] = useState<BookSearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
+  const [pdf, setPdf] = useState(false);
   const file = useRef<File | null>(null);
   const used = useRef(false);
 
@@ -97,7 +99,10 @@ export default function ImportEpub() {
       }
       file.current = f;
       setStatus('Reading the book’s details…');
-      const m = readEpubMeta(await f.bytes());
+      const isPdf = isPdfFile(f.name);
+      setPdf(isPdf);
+      const bytes = await f.bytes();
+      const m = isPdf ? readPdfMeta(bytes, f.name) : readEpubMeta(bytes);
       if (m.drm) {
         setFailure('drm');
         return;
@@ -175,13 +180,13 @@ export default function ImportEpub() {
   };
 
   const close = () => router.back();
-  const title = classicBook ? 'Read it free' : 'Add an EPUB';
+  const title = classicBook ? 'Read it free' : pdf ? 'Add a PDF' : 'Add a book file';
 
   // ── Failures ──────────────────────────────────────────────────────────────
   if (failure) {
     const copy: Record<Failure, [string, string]> = {
-      drm: ['This book is locked with DRM', 'Books bought on Kindle, Apple Books, Kobo or Google Play only open in their own apps. Quire can open DRM-free EPUBs.'],
-      'not-epub': ['That file can’t be read', 'It may be damaged or not really an EPUB. Try exporting it again, or pick a different file.'],
+      drm: ['This book is locked with DRM', 'Books bought on Kindle, Apple Books, Kobo or Google Play only open in their own apps. Quire can open DRM-free EPUBs and PDFs.'],
+      'not-epub': ['That file can’t be read', 'Quire opens EPUB and PDF files. This one may be damaged or a different kind of file. Try exporting it again, or pick another.'],
       download: ['The download didn’t finish', 'Check your connection and try again.'],
       add: ['Couldn’t add the book', 'Check your connection and try again.'],
     };
@@ -221,6 +226,8 @@ export default function ImportEpub() {
   return (
     <SheetScaffold title={title} onClose={close} scroll>
       <View style={styles.body}>
+        {/* Classics arrive already identified; the tip explains matching a FILE. */}
+        {classicBook ? null : <FirstTimeTip id="import" />}
         {meta.title ? (
           <Text style={[styles.fileLine, { color: t.textSec }]} numberOfLines={2}>
             {classicBook ? 'From Project Gutenberg: ' : 'From the file: '}

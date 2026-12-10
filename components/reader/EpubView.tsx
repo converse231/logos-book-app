@@ -3,6 +3,9 @@ import { StyleSheet } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { File } from 'expo-file-system';
 import { READER_HTML } from '@/lib/reader/readerHtml';
+// 1.7 MB (pdf.js + its worker), so EPUBs keep their small page.
+import { READER_PDF_HTML } from '@/lib/reader/readerPdfHtml';
+import { isPdfFile } from '@/lib/reader/ebooks';
 
 // The reading engine: foliate-js running in a WebView (lib/reader/readerHtml.ts,
 // built from scripts/reader/page.js). This is the ONLY file that knows the
@@ -64,7 +67,7 @@ interface Props {
   name: string;
   initialCfi: string | null;
   style: ReaderStyle;
-  onOpened: (meta: { title: string; author: string; toc: TocEntry[]; hasPageList: boolean }) => void;
+  onOpened: (meta: { title: string; author: string; toc: TocEntry[]; hasPageList: boolean; isPdf: boolean }) => void;
   onRelocate: (loc: ReaderLocation) => void;
   onMiddleTap: () => void;
   onError: (code: 'drm' | 'open' | 'runtime' | 'read', message: string) => void;
@@ -136,7 +139,7 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
         sendBook();
         break;
       case 'opened':
-        onOpened({ title: m.title, author: m.author, toc: m.toc ?? [], hasPageList: !!m.hasPageList });
+        onOpened({ title: m.title, author: m.author, toc: m.toc ?? [], hasPageList: !!m.hasPageList, isPdf: !!m.isPdf });
         break;
       case 'relocate':
         lastCfi.current = m.cfi;
@@ -164,7 +167,7 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
   return (
     <WebView<object>
       ref={web}
-      source={{ html: READER_HTML, baseUrl: BASE_URL }}
+      source={{ html: isPdfFile(fileUri) ? READER_PDF_HTML : READER_HTML, baseUrl: BASE_URL }}
       originWhitelist={['*']}
       onMessage={onMessage}
       // Only the page itself and the book's own blob: frames. External links do

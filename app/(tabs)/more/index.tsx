@@ -37,14 +37,14 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
     items: [
       { icon: 'bar-chart', label: 'Stats', sub: 'Level, reading calendar, achievements', href: '/(tabs)/stats' as Href },
       { icon: 'flag', label: 'Reading goal', sub: 'Set your target for the year', href: '/(modals)/goal-edit' as Href, tint: 'gold' },
-      { icon: 'bookmarks', label: 'To be read', sub: 'Books you own, not started yet', href: '/(tabs)/library/tbr' as Href },
+      { icon: 'bookmarks', label: 'To be read', sub: 'Books you own, not started yet', href: '/(tabs)/library?status=tbr' as Href },
       { icon: 'sparkles', label: 'Your jar', sub: 'Fireflies you have collected', href: '/jar' as Href, tint: 'gold' },
     ],
   },
   {
     title: 'Account',
     items: [
-      { icon: 'settings', label: 'Settings', sub: 'Theme, notifications, privacy', href: '/(tabs)/profile/settings' as Href },
+      { icon: 'settings', label: 'Settings', sub: 'Theme, reading, notifications, account', href: '/(tabs)/profile/settings' as Href },
     ],
   },
   {
@@ -52,6 +52,7 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
     items: [
       { icon: 'chatbubble-ellipses', label: 'Send feedback', sub: 'Bugs, ideas, or anything on your mind', href: '/(modals)/feedback?kind=feedback' as Href },
       { icon: 'compass', label: 'Take the tour', sub: 'A ten-second look at how Quire works', action: 'tour' },
+      { icon: 'book', label: 'Guides', sub: 'Reading, highlights, streaks, curios and more', href: '/guides' as Href },
     ],
   },
   // Dev builds only: prototypes that are not features yet.

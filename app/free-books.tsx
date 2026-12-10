@@ -12,6 +12,7 @@ import { ScreenHeader } from '@/components/shared/ScreenHeader';
 import { BookCover } from '@/components/shared/BookCover';
 import { OfflineNotice } from '@/components/shared/OfflineNotice';
 import { fetchFreeBooks, freeBooksUrl, type FreeBook } from '@/lib/reader/gutenberg';
+import { FirstTimeTip } from '@/components/tour/FirstTimeTip';
 
 // Free books: search Project Gutenberg's public-domain catalogue and read a
 // book here, without leaving the app to download a file. Empty search shows
@@ -88,6 +89,7 @@ export default function FreeBooks() {
 
   return (
     <ScreenBackground>
+      <FirstTimeTip id="free-books" />
       <View style={[styles.root, { paddingTop: insets.top + 6 }]}>
         <View style={styles.column}>
           <ScreenHeader title="Free books" subtitle="Public domain, from Project Gutenberg" style={styles.header} />

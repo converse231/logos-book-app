@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -10,7 +10,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   FadeIn,
@@ -84,6 +84,12 @@ export default function Library() {
 
   const [books, setBooks] = useState<UserBook[] | null>(null);
   const [statusTab, setStatusTab] = useState<StatusTab>('all');
+  // `?status=tbr` (Home's "Pick your next read") opens on that shelf. A tab
+  // screen stays mounted, so the param is applied when it changes, not only once.
+  const { status: statusParam } = useLocalSearchParams<{ status?: string }>();
+  useEffect(() => {
+    if (statusParam && STATUS_TABS.some((x) => x.key === statusParam)) setStatusTab(statusParam as StatusTab);
+  }, [statusParam]);
   const [query, setQuery] = useState('');
   const [error, setError] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -220,11 +226,11 @@ export default function Library() {
             <PressChip
               selected={ebooksOnly}
               onPress={() => setEbooksOnly((v) => !v)}
-              accessibilityLabel={ebooksOnly ? 'Showing books with an EPUB in Quire. Show all' : 'Show only books with an EPUB in Quire'}
+              accessibilityLabel={ebooksOnly ? 'Showing books with a file in Quire. Show all' : 'Show only books with an EPUB or PDF in Quire'}
               style={[styles.tab, styles.epubTab, { borderColor: ebooksOnly ? t.accent : t.border, backgroundColor: ebooksOnly ? t.accentMuted : 'transparent' }]}
             >
               <Ionicons name="tablet-portrait-outline" size={14} color={ebooksOnly ? t.accentText : t.textSec} />
-              <Text style={[styles.tabText, { color: ebooksOnly ? t.accentText : t.textSec }]}>EPUB</Text>
+              <Text style={[styles.tabText, { color: ebooksOnly ? t.accentText : t.textSec }]}>E-books</Text>
             </PressChip>
           </>
         ) : null}

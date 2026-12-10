@@ -15,6 +15,7 @@ import { CURIO_KEYS, POUCH_COST } from '@/components/curio/curios';
 import { markFirefliesSeen } from '@/lib/jarSeen';
 import type { OwnedCurio } from '@/services/types';
 import { EASE } from '@/theme/motion';
+import { FirstTimeTip } from '@/components/tour/FirstTimeTip';
 
 const BG_DAY = require('@/assets/curio/bg-jar-day.webp');
 const BG_NIGHT = require('@/assets/curio/bg-jar-night.webp');
@@ -78,6 +79,7 @@ export default function JarScreen() {
 
   return (
     <View style={styles.root}>
+      <FirstTimeTip id="jar" />
       <Image
         source={night ? BG_NIGHT : BG_DAY}
         style={StyleSheet.absoluteFill}

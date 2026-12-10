@@ -83,3 +83,16 @@ export async function registerForPushNotifications(
     return null; // never let push registration break a flow
   }
 }
+
+/** True when the reader has said no to notifications at the OS level, so the
+ *  in-app switch alone can't deliver anything. Settings shows a way to fix it.
+ *  "undetermined" is not blocked: turning the switch on is what asks. */
+export async function notificationsBlocked(): Promise<boolean> {
+  if (!Device.isDevice) return false;
+  try {
+    return (await Notifications.getPermissionsAsync()).status === 'denied';
+  } catch (e) {
+    console.warn('[notifications] permission check failed', e);
+    return false;
+  }
+}

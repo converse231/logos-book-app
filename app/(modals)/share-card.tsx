@@ -32,6 +32,7 @@ import { BookArt, CardLayout, buildWeek, fmtMinutes, layoutsFor, readName, short
 import { isStreakTier } from '@/lib/streakCelebration';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { HeaderIconButton } from '@/components/shared/ScreenHeader';
+import { FirstTimeTip } from '@/components/tour/FirstTimeTip';
 
 type SaveStatus = 'idle' | 'working' | 'saved' | 'denied' | 'error';
 
@@ -364,6 +365,8 @@ export default function ShareCard() {
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg, paddingTop: insets.top + 8 }]}>
+      {/* Quote cards have one layout: nothing to swipe, so no tip. */}
+      {LAYOUTS.length > 1 ? <FirstTimeTip id="share-card" /> : null}
       {/* Paper bleeds to the edges; the composer is clamped to the centred reading
           column so the preview never balloons on a tablet. */}
       <View style={styles.column}>

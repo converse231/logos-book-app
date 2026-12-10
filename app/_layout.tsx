@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Stack } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -38,6 +38,7 @@ import {
   Fraunces_700Bold,
 } from '@expo-google-fonts/fraunces';
 import { ThemeProvider, useTheme } from '@/theme/ThemeContext';
+import { DarkTheme, DefaultTheme, ThemeProvider as NavThemeProvider } from 'expo-router';
 import { ApiProvider } from '@/services/ApiContext';
 import { liveApi } from '@/services/supabase';
 import { useAppStore, hasHydratedPrefs, onPrefsHydrated } from '@/stores/appStore';
@@ -108,6 +109,7 @@ export default function RootLayout() {
         <ApiProvider api={liveApi}>
           <ThemeProvider preference={theme}>
             <ThemedStatusBar />
+            <NavTheme>
             <Stack screenOptions={{ headerShown: false }}>
               <Stack.Screen name="index" />
               <Stack.Screen name="(auth)" />
@@ -144,14 +146,29 @@ export default function RootLayout() {
               />
               <Stack.Screen
                 name="(modals)"
-                options={{ presentation: 'transparentModal', animation: 'fade' }}
+                options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }}
               />
             </Stack>
+            </NavTheme>
           </ThemeProvider>
         </ApiProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+}
+
+// The navigator paints screen containers with its theme's background. Left at
+// the default, that was rgb(242,242,242): the flat grey behind a modal's scrim
+// and the light flash as a modal faded out (2026-12-10). It now follows Paper &
+// Ink, so any container that shows through is paper (or night), never grey.
+function NavTheme({ children }: { children: React.ReactNode }) {
+  const t = useTheme();
+  const base = t.mode === 'dark' ? DarkTheme : DefaultTheme;
+  const value = useMemo(
+    () => ({ ...base, dark: t.mode === 'dark', colors: { ...base.colors, background: t.bg, card: t.bg, text: t.text, border: t.border, primary: t.accent } }),
+    [base, t.mode, t.bg, t.text, t.border, t.accent],
+  );
+  return <NavThemeProvider value={value}>{children}</NavThemeProvider>;
 }
 
 // Follows the RESOLVED theme, not the preference. Reading the preference sent

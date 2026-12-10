@@ -328,10 +328,15 @@ export const mockApi: QuireApi = {
     return MOCK_ANNOTATIONS.filter((a) => a.userBookId === userBookId);
   },
 
-  async addAnnotation(a: Omit<Annotation, 'id' | 'createdAt'>) {
-    const row: Annotation = { ...a, id: `ann-${Date.now()}`, createdAt: new Date().toISOString() };
+  async addAnnotation(a: Omit<Annotation, 'id' | 'createdAt' | 'note'>) {
+    const row: Annotation = { ...a, note: null, id: `ann-${Date.now()}`, createdAt: new Date().toISOString() };
     MOCK_ANNOTATIONS.push(row);
     return row;
+  },
+
+  async setAnnotationNote(id: string, note: string | null) {
+    const row = MOCK_ANNOTATIONS.find((a) => a.id === id);
+    if (row) row.note = note?.trim() || null;
   },
 
   async deleteAnnotation(id: string) {

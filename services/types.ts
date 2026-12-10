@@ -126,6 +126,8 @@ export interface Annotation {
   color: HighlightColor;
   chapter: string | null;
   fraction: number | null;
+  /** The reader's own note on a highlight (null when there is none). */
+  note: string | null;
   createdAt: string;
 }
 

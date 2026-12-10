@@ -9,6 +9,9 @@ export default function ModalsLayout() {
         headerShown: false,
         presentation: 'transparentModal',
         animation: 'fade',
+        // Explicit: the navigator's own background must never fill a modal, or
+        // the screen underneath shows as a flat colour instead of itself.
+        contentStyle: { backgroundColor: 'transparent' },
       }}
     />
   );

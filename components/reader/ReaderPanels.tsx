@@ -1,6 +1,10 @@
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { FONTS, RADIUS } from '@/theme/tokens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FONTS, PALETTE, RADIUS } from '@/theme/tokens';
+import { useKeyboardLift } from '@/components/shared/KeyboardLift';
 import type { Annotation, HighlightColor } from '@/services/types';
 
 // The reader's bookmark + highlight UI: the bar that appears over a text
@@ -26,11 +30,13 @@ const COLOR_NAMES: Record<HighlightColor, string> = { yellow: 'Yellow', coral: '
 
 /** Over a text selection: highlight in a colour, share as a quote card, or copy. */
 export function SelectionBar({
-  theme, bottom, onHighlight, onQuote, onCopy, copied,
+  theme, bottom, onHighlight, onNote, onQuote, onCopy, copied,
 }: {
   theme: PanelTheme;
   bottom: number;
   onHighlight: (c: HighlightColor) => void;
+  /** Highlight it and write a note on it. */
+  onNote: () => void;
   onQuote: () => void;
   onCopy: () => void;
   copied: boolean;
@@ -48,8 +54,10 @@ export function SelectionBar({
         />
       ))}
       <View style={[styles.divider, { backgroundColor: theme.fg + '22' }]} />
+      <BarButton icon="create-outline" label="Note" onPress={onNote} theme={theme} a11y="Highlight and add a note" />
       <BarButton icon="chatbox-ellipses-outline" label="Quote" onPress={onQuote} theme={theme} a11y="Share as a quote card" />
-      <BarButton icon={copied ? 'checkmark' : 'copy-outline'} label={copied ? 'Copied' : 'Copy'} onPress={onCopy} theme={theme} a11y="Copy the selected text" />
+      {/* Icon only, so the bar fits a 375pt phone; it says "Copied" when it worked. */}
+      <BarButton icon={copied ? 'checkmark' : 'copy-outline'} label={copied ? 'Copied' : ''} onPress={onCopy} theme={theme} a11y="Copy the selected text" />
     </View>
   );
 }
@@ -66,7 +74,7 @@ function BarButton({ icon, label, onPress, theme, a11y }: {
       style={({ pressed }) => [styles.barBtn, pressed && { opacity: 0.6 }]}
     >
       <Ionicons name={icon} size={18} color={theme.fg} />
-      <Text style={[styles.barBtnText, { color: theme.fg }]}>{label}</Text>
+      {label ? <Text style={[styles.barBtnText, { color: theme.fg }]}>{label}</Text> : null}
     </Pressable>
   );
 }
@@ -102,7 +110,9 @@ export function AnnotationList({
           <Pressable
             onPress={() => onOpen(a)}
             accessibilityRole="button"
-            accessibilityLabel={kind === 'bookmark' ? `Go to bookmark in ${a.chapter ?? 'the book'}` : `Go to highlight: ${a.text ?? ''}`}
+            accessibilityLabel={kind === 'bookmark'
+              ? `Go to bookmark in ${a.chapter ?? 'the book'}`
+              : `Go to highlight: ${a.text ?? ''}${a.note ? `. Your note: ${a.note}` : ''}`}
             style={({ pressed }) => [styles.rowMain, pressed && { opacity: 0.6 }]}
           >
             {kind === 'highlight' ? (
@@ -113,6 +123,12 @@ export function AnnotationList({
             <View style={styles.rowText}>
               {kind === 'highlight' && a.text ? (
                 <Text style={[styles.quote, { color: theme.fg }]} numberOfLines={3}>{a.text}</Text>
+              ) : null}
+              {a.note ? (
+                <View style={styles.noteRow}>
+                  <Ionicons name="create-outline" size={13} color={theme.link} style={styles.noteIcon} />
+                  <Text style={[styles.note, { color: theme.fg }]} numberOfLines={4}>{a.note}</Text>
+                </View>
               ) : null}
               <Text style={[styles.meta, { color: kind === 'bookmark' ? theme.fg : theme.muted }]} numberOfLines={1}>
                 {[a.chapter, a.fraction != null ? `${Math.round(a.fraction * 100)}%` : null, shortDate(a.createdAt)].filter(Boolean).join(' · ')}
@@ -131,6 +147,74 @@ export function AnnotationList({
         </View>
       )}
     />
+  );
+}
+
+/**
+ * Writing or editing the note on a highlight. The passage stays in view above
+ * the field so the note is written against what it's about. An empty note
+ * saves as no note.
+ */
+export function NoteSheet({ visible, passage, initial, color = HIGHLIGHT_COLORS.yellow, theme, onSave, onClose }: {
+  visible: boolean;
+  passage: string;
+  initial: string;
+  /** The highlight's colour (CSS). */
+  color?: string;
+  theme: PanelTheme;
+  onSave: (note: string) => void;
+  onClose: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const lift = useKeyboardLift(insets.bottom + 12);
+  const [text, setText] = useState(initial);
+  useEffect(() => {
+    if (visible) setText(initial);
+  }, [visible, initial]);
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <View style={styles.noteRoot}>
+        {/* Scrim as a SIBLING of the sheet, so VoiceOver reaches the field. */}
+        <Pressable accessible={false} style={[StyleSheet.absoluteFill, styles.noteScrim]} onPress={onClose} />
+        <Animated.View style={[styles.noteSheet, { backgroundColor: theme.chrome }, lift]} accessibilityViewIsModal>
+          <View style={styles.noteHead}>
+            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button">
+              <Text style={[styles.noteCancel, { color: theme.muted }]}>Cancel</Text>
+            </Pressable>
+            <Text style={[styles.noteTitle, { color: theme.fg }]} accessibilityRole="header">
+              {initial ? 'Edit note' : 'Add a note'}
+            </Text>
+            <Pressable
+              onPress={() => onSave(text)}
+              hitSlop={10}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.noteSave, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={styles.noteSaveText}>Save</Text>
+            </Pressable>
+          </View>
+          <View style={styles.notePassage}>
+            <View style={[styles.colorBar, { backgroundColor: color }]} />
+            <Text style={[styles.quote, styles.notePassageText, { color: theme.muted }]} numberOfLines={4}>{passage}</Text>
+          </View>
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder="What does this make you think?"
+            placeholderTextColor={theme.muted}
+            multiline
+            autoFocus
+            maxLength={2000}
+            accessibilityLabel="Your note"
+            style={[styles.noteInput, { color: theme.fg, borderColor: theme.fg + '33', backgroundColor: theme.bg }]}
+          />
+          <Text style={[styles.meta, styles.noteCount, { color: theme.muted }]}>
+            Only you can see your notes · {text.length}/2000
+          </Text>
+        </Animated.View>
+      </View>
+    </Modal>
   );
 }
 
@@ -156,4 +240,27 @@ const styles = StyleSheet.create({
   quote: { fontFamily: FONTS.serifMedium, fontSize: 15, lineHeight: 21 },
   meta: { fontFamily: FONTS.mono, fontSize: 11.5, letterSpacing: 0.3 },
   trash: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  noteRow: { flexDirection: 'row', gap: 6, alignItems: 'flex-start' },
+  noteIcon: { marginTop: 3 },
+  note: { flex: 1, fontFamily: FONTS.uiRegular, fontSize: 14, lineHeight: 20 },
+
+  noteRoot: { flex: 1, justifyContent: 'flex-end' },
+  noteScrim: { backgroundColor: 'rgba(3,4,6,0.5)' },
+  noteSheet: { borderTopLeftRadius: RADIUS.xl, borderTopRightRadius: RADIUS.xl, paddingHorizontal: 18, paddingTop: 14, gap: 12 },
+  noteHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 },
+  noteCancel: { fontFamily: FONTS.uiSemiBold, fontSize: 15 },
+  noteTitle: { fontFamily: FONTS.serifBold, fontSize: 18 },
+  noteSave: {
+    height: 36, paddingHorizontal: 16, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: PALETTE.accent, borderColor: PALETTE.ink, borderWidth: 2,
+  },
+  noteSaveText: { fontFamily: FONTS.uiBold, fontSize: 15, color: PALETTE.onAccent },
+  notePassage: { flexDirection: 'row', gap: 12 },
+  notePassageText: { flex: 1 },
+  noteInput: {
+    minHeight: 120, maxHeight: 220, borderWidth: 1, borderRadius: RADIUS.md,
+    paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12,
+    fontFamily: FONTS.uiRegular, fontSize: 16, lineHeight: 22, textAlignVertical: 'top',
+  },
+  noteCount: { textAlign: 'right' },
 });

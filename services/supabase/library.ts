@@ -63,6 +63,7 @@ function mapAnnotation(r: any): Annotation {
     color: (r.color ?? 'yellow') as HighlightColor,
     chapter: r.chapter ?? null,
     fraction: r.fraction ?? null,
+    note: r.note ?? null,
     createdAt: r.created_at,
   };
 }
@@ -258,6 +259,13 @@ export const libraryApi: Partial<QuireApi> = {
       .single();
     if (error) throw error;
     return mapAnnotation(data);
+  },
+
+  async setAnnotationNote(id: string, note: string | null) {
+    // Column grant on `note` only (20261210000000_annotation_notes); RLS keeps it to own rows.
+    const clean = note?.trim() ? note.trim().slice(0, 2000) : null;
+    const { error } = await supabase.from('book_annotations').update({ note: clean }).eq('id', id);
+    if (error) throw error;
   },
 
   async deleteAnnotation(id: string) {

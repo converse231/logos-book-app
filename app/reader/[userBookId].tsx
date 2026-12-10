@@ -34,7 +34,9 @@ import {
 import { markActivity, onLocation, pauseRead, resumeRead, startRead, summarize, type ReadState } from '@/lib/reader/readSession';
 import { clearReadSnapshot, readerSession, saveReadSnapshot, type ReaderBook } from '@/lib/reader/readRecovery';
 import { finishBook } from '@/components/library/bookProgress';
-import { AnnotationList, HIGHLIGHT_COLORS, SelectionBar } from '@/components/reader/ReaderPanels';
+import { AnnotationList, HIGHLIGHT_COLORS, NoteSheet, SelectionBar } from '@/components/reader/ReaderPanels';
+import { ReaderGuide } from '@/components/reader/ReaderGuide';
+import { hasSeenTip, markTipSeen } from '@/lib/tips';
 
 /** Closing the book this far in asks whether it's finished. */
 const FINISH_AT = 0.97;
@@ -67,6 +69,10 @@ export default function Reader() {
   const [title, setTitle] = useState('');
   const [toc, setToc] = useState<TocEntry[]>([]);
   const [opened, setOpened] = useState(false);
+  // PDFs are fixed pages: the type can't change size (the Aa panel says so).
+  const [isPdf, setIsPdf] = useState(false);
+  // "How reading works", first open only (and from the Aa panel).
+  const [guide, setGuide] = useState(false);
   const [loc, setLoc] = useState<ReaderLocation | null>(null);
   const [chrome, setChrome] = useState(true);
   const [panel, setPanel] = useState<'none' | 'type' | 'toc'>('none');
@@ -366,12 +372,23 @@ export default function Reader() {
     });
   }, [annotations, opened]);
 
-  // Shown at once, saved in the background, taken back if the save fails.
-  const addAnnotation = (draft: Omit<Annotation, 'id' | 'createdAt'>, failTitle: string) => {
-    const temp: Annotation = { ...draft, id: `tmp-${Date.now()}`, createdAt: new Date().toISOString() };
+  // Shown at once, saved in the background, taken back if the save fails. A note
+  // (from the selection bar's Note) is written once the highlight has an id.
+  const addAnnotation = (draft: Omit<Annotation, 'id' | 'createdAt' | 'note'>, failTitle: string, note: string | null = null) => {
+    const temp: Annotation = { ...draft, note, id: `tmp-${Date.now()}`, createdAt: new Date().toISOString() };
     setAnnotations((list) => [...list, temp]);
     api.addAnnotation(draft)
-      .then((saved) => setAnnotations((list) => list.map((a) => (a.id === temp.id ? saved : a))))
+      .then(async (saved) => {
+        setAnnotations((list) => list.map((a) => (a.id === temp.id ? { ...saved, note } : a)));
+        if (!note) return;
+        try {
+          await api.setAnnotationNote(saved.id, note);
+        } catch (e) {
+          console.warn('[reader] note not saved', e);
+          setAnnotations((list) => list.map((a) => (a.id === saved.id ? { ...a, note: null } : a)));
+          Alert.alert('The highlight is saved, the note isn’t', 'Tap the highlight to try the note again.');
+        }
+      })
       .catch((e) => {
         console.warn('[reader] annotation not saved', e);
         setAnnotations((list) => list.filter((a) => a.id !== temp.id));
@@ -417,6 +434,42 @@ export default function Reader() {
     setSelection(null);
   };
 
+  // ── Notes ──
+  // Either a new highlight from the selection (Note on the selection bar) or an
+  // existing highlight's note being written or changed.
+  const [noteFor, setNoteFor] = useState<
+    | { kind: 'selection'; cfi: string; text: string }
+    | { kind: 'highlight'; annotation: Annotation }
+    | null
+  >(null);
+
+  const saveNote = (raw: string) => {
+    const note = raw.trim() || null;
+    const target = noteFor;
+    setNoteFor(null);
+    if (!target || !ub) return;
+    Haptics.selectionAsync();
+    if (target.kind === 'selection') {
+      addAnnotation(
+        { userBookId: ub.id, kind: 'highlight', cfi: target.cfi, text: target.text, color: 'yellow', chapter: loc?.tocLabel ?? null, fraction: loc?.fraction ?? null },
+        'Couldn’t save the highlight',
+        note,
+      );
+      view.current?.clearSelection();
+      setSelection(null);
+      return;
+    }
+    const a = target.annotation;
+    if ((a.note ?? null) === note) return;
+    setAnnotations((list) => list.map((x) => (x.id === a.id ? { ...x, note } : x)));
+    if (a.id.startsWith('tmp-')) return; // written once the highlight is saved
+    api.setAnnotationNote(a.id, note).catch((e) => {
+      console.warn('[reader] note not saved', e);
+      setAnnotations((list) => list.map((x) => (x.id === a.id ? { ...x, note: a.note } : x)));
+      Alert.alert('Couldn’t save the note', 'Check your connection and try again.');
+    });
+  };
+
   // A passage as a quote share card (the share composer's quote mode).
   const shareQuote = (text: string) => {
     Haptics.selectionAsync();
@@ -449,7 +502,8 @@ export default function Reader() {
     const h = annotations.find((a) => a.kind === 'highlight' && a.cfi === cfi);
     if (!h) return;
     const snippet = (h.text ?? '').length > 140 ? `${(h.text ?? '').slice(0, 140)}…` : h.text ?? '';
-    Alert.alert('Highlight', snippet, [
+    Alert.alert('Highlight', h.note ? `${snippet}\n\nYour note: ${h.note}` : snippet, [
+      { text: h.note ? 'Edit note' : 'Add a note', onPress: () => setNoteFor({ kind: 'highlight', annotation: h }) },
       { text: 'Share as a quote', onPress: () => shareQuote(h.text ?? '') },
       { text: 'Copy', onPress: () => copyText(h.text ?? '') },
       { text: 'Remove highlight', style: 'destructive', onPress: () => removeAnnotation(h) },
@@ -458,7 +512,7 @@ export default function Reader() {
   };
 
   const removeFile = () => {
-    Alert.alert('Remove this file?', 'The EPUB is deleted from this phone. Your book, sessions and stats stay.', [
+    Alert.alert('Remove this file?', 'The file is deleted from this phone. Your book, sessions and stats stay.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',
@@ -474,7 +528,9 @@ export default function Reader() {
   };
 
   const pct = loc ? Math.round(loc.fraction * 100) : 0;
-  const where = loc?.pageLabel ? `p. ${loc.pageLabel}` : `${pct}%`;
+  const where = loc?.pageLabel
+    ? `p. ${loc.pageLabel}${isPdf && loc.locTotal ? ` of ${loc.locTotal}` : ''}`
+    : `${pct}%`;
   const fade = (ms: number) => (reduce ? undefined : FadeIn.duration(ms).easing(EASE.out));
   const fadeOut = reduce ? undefined : FadeOut.duration(DURATION.quick);
 
@@ -486,14 +542,14 @@ export default function Reader() {
         <StatusBar style={theme.dark ? 'light' : 'dark'} />
         <Ionicons name={drm ? 'lock-closed-outline' : 'alert-circle-outline'} size={40} color={theme.fg} />
         <Text style={[styles.failTitle, { color: theme.fg }]}>
-          {ebook === null ? 'No EPUB for this book yet' : drm ? 'This book is locked with DRM' : "This file couldn't be opened"}
+          {ebook === null ? 'No file for this book yet' : drm ? 'This book is locked with DRM' : "This file couldn't be opened"}
         </Text>
         <Text style={[styles.failBody, { color: theme.muted }]}>
           {ebook === null
-            ? 'Import a DRM-free EPUB from the book page.'
+            ? 'Import a DRM-free EPUB or a PDF from the book page.'
             : drm
             ? 'Books bought on Kindle, Apple Books, Kobo or Google Play are locked to their own apps. Quire can open DRM-free EPUBs, like Project Gutenberg books or files from publishers that sell without DRM.'
-            : 'It may be damaged, or not really an EPUB. Try importing it again.'}
+            : 'It may be damaged, or not really an EPUB or PDF. Try importing it again.'}
         </Text>
         <View style={styles.failActions}>
           {ebook ? <ReaderButton label="Remove file" onPress={removeFile} theme={theme} /> : null}
@@ -519,12 +575,14 @@ export default function Reader() {
             style={style}
             onOpened={(m) => {
               setOpened(true);
+              setIsPdf(m.isPdf);
               setToc(m.toc);
               if (!title && m.title) setTitle(m.title);
               // Untracked when the book can't be found on the server (offline).
               if (!ub) setTracking('off');
               else if (p.autoTrack) startTracking();
               else setTracking('ask');
+              hasSeenTip('reader').then((seen) => !seen && setGuide(true));
             }}
             onRelocate={onRelocate}
             onMiddleTap={() => {
@@ -560,7 +618,7 @@ export default function Reader() {
       </View>
 
       {/* Owner decision: ask before tracking. One question, then out of the way. */}
-      {tracking === 'ask' && !selection ? (
+      {tracking === 'ask' && !selection && !guide ? (
         <Animated.View
           entering={fade(DURATION.base)}
           exiting={fadeOut}
@@ -613,7 +671,7 @@ export default function Reader() {
               theme={theme}
               disabled={!opened || !ub}
             />
-            <RoundButton icon="list" label="Contents, bookmarks and highlights" onPress={() => { setTocTab('contents'); setPanel('toc'); }} theme={theme} disabled={!toc.length} />
+            <RoundButton icon="list" label="Contents, bookmarks and highlights" onPress={() => { setTocTab(toc.length ? 'contents' : 'bookmarks'); setPanel('toc'); }} theme={theme} disabled={!opened} />
             <RoundButton icon="text" label="Type and theme" onPress={() => setPanel(panel === 'type' ? 'none' : 'type')} theme={theme} />
           </Animated.View>
 
@@ -622,7 +680,13 @@ export default function Reader() {
             exiting={fadeOut}
             style={[styles.bottomBar, { paddingBottom: insets.bottom + 30, backgroundColor: theme.chrome, borderTopColor: theme.fg + '22' }]}
           >
-            {panel === 'type' ? <TypePanel prefs={p} onChange={updatePrefs} theme={theme} /> : null}
+            {panel === 'type' ? <TypePanel
+                prefs={p}
+                onChange={updatePrefs}
+                theme={theme}
+                fixedPages={isPdf}
+                onGuide={() => { setPanel('none'); setChrome(false); setGuide(true); }}
+              /> : null}
             <View style={styles.navRow}>
               {/* Page turns as buttons too: screen readers can't tap the page edges. */}
               <RoundButton icon="chevron-back" label="Previous page" onPress={() => view.current?.left()} theme={theme} />
@@ -644,14 +708,34 @@ export default function Reader() {
       ) : null}
 
       {/* Over a text selection: highlight, quote card, copy. */}
-      {selection && !saving ? (
+      {selection && !saving && !noteFor ? (
         <SelectionBar
           theme={theme}
           bottom={insets.bottom + 34}
           onHighlight={highlightSelection}
+          onNote={() => { Haptics.selectionAsync(); setNoteFor({ kind: 'selection', cfi: selection.cfi, text: selection.text }); }}
           onQuote={() => shareQuote(selection.text)}
           onCopy={() => copyText(selection.text)}
           copied={copied}
+        />
+      ) : null}
+
+      <NoteSheet
+        visible={!!noteFor}
+        passage={noteFor?.kind === 'selection' ? noteFor.text : noteFor?.annotation.text ?? ''}
+        initial={noteFor?.kind === 'highlight' ? noteFor.annotation.note ?? '' : ''}
+        color={noteFor?.kind === 'highlight' ? HIGHLIGHT_COLORS[noteFor.annotation.color] : undefined}
+        theme={theme}
+        onSave={saveNote}
+        onClose={() => setNoteFor(null)}
+      />
+
+      {guide ? (
+        <ReaderGuide
+          theme={theme}
+          isPdf={isPdf}
+          bottom={insets.bottom}
+          onDone={() => { setGuide(false); markTipSeen('reader'); }}
         />
       ) : null}
 
@@ -774,7 +858,9 @@ function ReaderButton({ label, onPress, theme, primary }: { label: string; onPre
   );
 }
 
-function TypePanel({ prefs, onChange, theme }: { prefs: ReaderPrefs; onChange: (p: Partial<ReaderPrefs>) => void; theme: ReaderTheme }) {
+function TypePanel({ prefs, onChange, theme, fixedPages, onGuide }: {
+  prefs: ReaderPrefs; onChange: (p: Partial<ReaderPrefs>) => void; theme: ReaderTheme; fixedPages: boolean; onGuide: () => void;
+}) {
   const i = Math.max(0, FONT_SIZES.indexOf(prefs.fontSize));
   return (
     <View style={styles.typePanel}>
@@ -796,6 +882,13 @@ function TypePanel({ prefs, onChange, theme }: { prefs: ReaderPrefs; onChange: (
           );
         })}
       </View>
+      {/* A PDF's type is part of the page: themes apply, and pinch zooms (scripts/reader/page.js). */}
+      {fixedPages ? (
+        <Text style={[styles.autoText, { color: theme.muted }]}>
+          This is a PDF, so its type size is fixed. Pinch a page to zoom in, drag to move around.
+        </Text>
+      ) : (
+        <>
       <View style={styles.optRow}>
         <Pressable
           onPress={() => i > 0 && onChange({ fontSize: FONT_SIZES[i - 1] })}
@@ -836,6 +929,8 @@ function TypePanel({ prefs, onChange, theme }: { prefs: ReaderPrefs; onChange: (
           );
         })}
       </View>
+        </>
+      )}
       {/* Undo for "Always track": back to being asked each time. */}
       <Pressable
         onPress={() => onChange({ autoTrack: !prefs.autoTrack })}
@@ -846,6 +941,10 @@ function TypePanel({ prefs, onChange, theme }: { prefs: ReaderPrefs; onChange: (
       >
         <Ionicons name={prefs.autoTrack ? 'checkbox' : 'square-outline'} size={20} color={prefs.autoTrack ? theme.link : theme.muted} />
         <Text style={[styles.autoText, { color: theme.fg }]}>Always track reads here</Text>
+      </Pressable>
+      <Pressable onPress={onGuide} accessibilityRole="button" style={styles.autoRow}>
+        <Ionicons name="help-circle-outline" size={20} color={theme.muted} />
+        <Text style={[styles.autoText, { color: theme.fg }]}>How the reader works</Text>
       </Pressable>
     </View>
   );

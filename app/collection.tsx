@@ -39,6 +39,7 @@ import {
   type CurioSet,
 } from '@/components/curio/curios';
 import type { CurioSetId, OwnedCurio, PouchResult } from '@/services/types';
+import { FirstTimeTip } from '@/components/tour/FirstTimeTip';
 
 const SHELF = require('@/assets/curio/shelf-oak.webp');
 const PLINTH = require('@/assets/curio/shelf-brass.webp');
@@ -234,6 +235,7 @@ export default function CollectionScreen() {
 
   return (
     <View style={styles.root}>
+      <FirstTimeTip id="collection" />
       {SETS.map((s, i) => (
         <Backdrop key={s.id} art={s.bg} scrim={s.scrim} index={i} x={x} />
       ))}

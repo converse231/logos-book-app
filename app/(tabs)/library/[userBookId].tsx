@@ -221,7 +221,7 @@ export default function BookDetail() {
       router.push(`/reader/${ub.id}` as Href);
     } catch (err) {
       if (err instanceof NotAnEpubError) {
-        Alert.alert('That isn’t an EPUB', 'Quire opens .epub files. Pick a DRM-free EPUB.');
+        Alert.alert('Quire can’t open that file', 'Pick a DRM-free EPUB or a PDF.');
       } else {
         console.warn('[book] EPUB import failed', err);
         Alert.alert('Couldn’t import that file', 'Please try again.');
@@ -503,14 +503,14 @@ export default function BookDetail() {
             {format !== 'audiobook' ? (
               hasEbook ? (
                 status === 'finished' ? (
-                  <QuietRow icon="book-outline" label="Open the EPUB" onPress={openReader} t={t} />
+                  <QuietRow icon="book-outline" label="Open it in the reader" onPress={openReader} t={t} />
                 ) : (
                   <QuietRow icon="timer-outline" label="Reading a paper copy? Time a session" onPress={startSession} t={t} />
                 )
               ) : (
                 <QuietRow
                   icon="document-text-outline"
-                  label="Read it here: import an EPUB"
+                  label="Read it here: import an EPUB or PDF"
                   sub="DRM-free files only. Kindle and Apple Books purchases can’t be opened."
                   onPress={openReader}
                   t={t}

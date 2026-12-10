@@ -79,6 +79,61 @@ export function readEpubMeta(bytes: Uint8Array): EpubMeta {
   };
 }
 
+// ── PDFs ─────────────────────────────────────────────────────────────────────
+
+/** A PDF literal string's contents: escapes undone, UTF-16 (BOM FE FF) decoded. */
+function pdfString(raw: string): string {
+  const s = raw.replace(/\\([nrtbf()\\]|[0-7]{1,3})/g, (_, e: string) =>
+    /^[0-7]/.test(e) ? String.fromCharCode(parseInt(e, 8)) : ({ n: '\n', r: '\r', t: '\t', b: '', f: '' } as Record<string, string>)[e] ?? e);
+  if (s.charCodeAt(0) === 0xfe && s.charCodeAt(1) === 0xff) {
+    let out = '';
+    for (let i = 2; i + 1 < s.length; i += 2) out += String.fromCharCode((s.charCodeAt(i) << 8) | s.charCodeAt(i + 1));
+    return out.trim();
+  }
+  return s.trim();
+}
+
+/**
+ * A PDF's title and author, as far as they can be read without a PDF parser:
+ * the XMP packet (stored uncompressed by most tools) or a plain-text Info
+ * dictionary. Modern PDFs often compress the Info dictionary, so the file name
+ * stands in for the title when neither says anything.
+ * ponytail: no object-stream inflate; pdf.js reads those once the book is open.
+ */
+export function readPdfMeta(bytes: Uint8Array, fileName: string): EpubMeta {
+  if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Error('NOT_EPUB');
+  // Metadata sits near either end; 256 KB of each is plenty and keeps big files cheap.
+  const latin1 = (a: Uint8Array) => Array.from(a, (b) => String.fromCharCode(b)).join('');
+  const text = bytes.length <= 512 * 1024
+    ? latin1(bytes)
+    : latin1(bytes.subarray(0, 256 * 1024)) + latin1(bytes.subarray(bytes.length - 256 * 1024));
+  const xmp = text.match(/<x:xmpmeta[\s\S]*?<\/x:xmpmeta>/)?.[0];
+  const xmpUtf8 = xmp ? strFromU8(Uint8Array.from(xmp, (c) => c.charCodeAt(0))) : '';
+  const info = (key: string) => {
+    const m = text.match(new RegExp(`/${key}\\s*\\(((?:\\\\.|[^\\\\)])*)\\)`));
+    return m ? pdfString(m[1]) : '';
+  };
+  const fromName = fileName
+    .replace(/^import-\d+-/, '')
+    .replace(/\.pdf$/i, '')
+    .replace(/[_.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const title = (xmpUtf8 ? all(xmpUtf8, 'title')[0] : '') || info('Title') || fromName || null;
+  const author = (xmpUtf8 ? all(xmpUtf8, 'creator')[0] : '') || info('Author');
+  // Tools write junk like "Microsoft Word - draft3.docx" as the title.
+  const junk = /\.(docx?|indd|tex|pdf)$|^untitled$/i;
+  return {
+    title: title && !junk.test(title) ? title : fromName || null,
+    authors: author ? [author] : [],
+    isbn13: null,
+    language: null,
+    // Adobe ADEPT (EBX_HANDLER / Adobe.APS) and FileOpen. A plain password
+    // ("Standard" handler) is not DRM: pdf.js opens owner-locked files fine.
+    drm: /\/Filter\s*\/(EBX_HANDLER|Adobe\.APS|FOPN_)/.test(text),
+  };
+}
+
 // ── Matching a file to a book ────────────────────────────────────────────────
 
 const ARTICLES = /^(the|a|an)\s+/;

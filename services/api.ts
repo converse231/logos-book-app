@@ -137,7 +137,9 @@ export interface QuireApi {
   saveReadingPosition(userBookId: string, cfi: string, fraction: number): Promise<void>;
   /** The reader's bookmarks and highlights in one book, oldest first. */
   getAnnotations(userBookId: string): Promise<Annotation[]>;
-  addAnnotation(a: Omit<Annotation, 'id' | 'createdAt'>): Promise<Annotation>;
+  addAnnotation(a: Omit<Annotation, 'id' | 'createdAt' | 'note'>): Promise<Annotation>;
+  /** Sets (or clears, with null) the note on a highlight. Only the note can change. */
+  setAnnotationNote(id: string, note: string | null): Promise<void>;
   deleteAnnotation(id: string): Promise<void>;
 
   // ── Sessions ──────────────────────────────────────────────────────────────
