@@ -85,11 +85,14 @@ export default function Library() {
   const [books, setBooks] = useState<UserBook[] | null>(null);
   const [statusTab, setStatusTab] = useState<StatusTab>('all');
   // `?status=tbr` (Home's "Pick your next read") opens on that shelf. A tab
-  // screen stays mounted, so the param is applied when it changes, not only once.
+  // screen stays mounted, so the param is applied and then CLEARED: left in place,
+  // tapping "All" and coming back through the same link changed nothing.
   const { status: statusParam } = useLocalSearchParams<{ status?: string }>();
   useEffect(() => {
-    if (statusParam && STATUS_TABS.some((x) => x.key === statusParam)) setStatusTab(statusParam as StatusTab);
-  }, [statusParam]);
+    if (!statusParam) return;
+    if (STATUS_TABS.some((x) => x.key === statusParam)) setStatusTab(statusParam as StatusTab);
+    router.setParams({ status: undefined });
+  }, [statusParam, router]);
   const [query, setQuery] = useState('');
   const [error, setError] = useState(false);
   const [nonce, setNonce] = useState(0);

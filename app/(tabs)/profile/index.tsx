@@ -187,11 +187,11 @@ export default function Profile() {
                     <View style={styles.oneInfo}>
                       <Text style={[styles.oneTitle, { color: t.text }]} numberOfLines={2}>{currentlyReading[0].book.title}</Text>
                       <Text style={[styles.handle, { color: t.textSec }]} numberOfLines={1}>{currentlyReading[0].book.authors.join(', ')}</Text>
-                      {currentlyReading[0].book.pageCount ? (
+                      {(currentlyReading[0].pageCountOverride ?? currentlyReading[0].book.pageCount) ? (
                         <View style={styles.oneProgress}>
-                          <ProgressBar value={currentlyReading[0].currentPage} max={currentlyReading[0].book.pageCount} height={6} animateOnMount={false} />
+                          <ProgressBar value={currentlyReading[0].currentPage} max={currentlyReading[0].pageCountOverride ?? currentlyReading[0].book.pageCount ?? 1} height={6} animateOnMount={false} />
                           <Text style={[styles.mono, { color: t.textTer }]}>
-                            page {currentlyReading[0].currentPage} of {currentlyReading[0].book.pageCount}
+                            page {currentlyReading[0].currentPage} of {(currentlyReading[0].pageCountOverride ?? currentlyReading[0].book.pageCount)}
                           </Text>
                         </View>
                       ) : null}

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quire",
     "slug": "quire",
-    "version": "1.0.2",
+    "version": "1.1.0",
     "scheme": "quire",
     "orientation": "portrait",
     "icon": "./assets/app-icon.png",
@@ -54,14 +54,11 @@
             {
               "scheme": "content",
               "mimeType": "application/epub+zip"
-            },
-            {
-              "scheme": "file",
-              "mimeType": "application/epub+zip"
             }
           ]
         }
-      ]
+      ],
+      "allowBackup": false
     },
     "web": {
       "bundler": "metro",

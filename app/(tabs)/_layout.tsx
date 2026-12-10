@@ -131,6 +131,8 @@ export default function TabsLayout() {
           },
           tabBarActiveTintColor: t.accentText,
           tabBarInactiveTintColor: t.textSec,
+          // The bar is a fixed 66dp: past ~1.3x the labels clip (the icons carry it).
+          tabBarAllowFontScaling: false,
           tabBarLabelStyle: { fontFamily: FONTS.monoMedium, fontSize: 11, letterSpacing: 0.4, textTransform: 'uppercase', marginTop: 2, includeFontPadding: false },
           tabBarItemStyle: { paddingTop: 0 },
         }}

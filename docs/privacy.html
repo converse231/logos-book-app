@@ -40,7 +40,7 @@
 
   <h1>Privacy Policy</h1>
   <p class="sub">Quire — a reading tracker.</p>
-  <p class="updated">Last updated 24 October 2026</p>
+  <p class="updated">Last updated 10 December 2026</p>
 
   <p>This policy explains what Quire collects, why, who it is shared with, and how to
   get rid of it. It covers the Quire mobile app and its backend.</p>
@@ -74,12 +74,18 @@
       <tr><td><strong>Display name, username, bio, profile photo</strong></td><td>Optional. Shown on your profile and next to any public review you write.</td></tr>
       <tr><td><strong>Reading sessions</strong> — pages read, minutes, start and end times, which book</td><td>The core of the app: your stats, streak, pace and reading history.</td></tr>
       <tr><td><strong>Your books</strong> — shelves, status, progress, favourites, reading goals, preferred genres</td><td>To keep your library and recommendations.</td></tr>
+      <tr><td><strong>Highlights, notes and bookmarks</strong> you make in Quire's reader — the highlighted passage (up to 2,000 characters), your note, and where it is in the book</td><td>So they are kept with your account and appear on any phone you sign in on. You can delete any of them, and they are included in your data export.</td></tr>
+      <tr><td><strong>Reading position</strong> in a book you read in Quire</td><td>To open the book where you left off, on any phone you sign in on.</td></tr>
       <tr><td><strong>Reviews and ratings</strong></td><td>Shown to other readers when public. See “Content you publish”.</td></tr>
       <tr><td><strong>Time zone</strong></td><td>Streaks depend on your local date, so we store your device's time zone and UTC offset.</td></tr>
       <tr><td><strong>Notification token</strong></td><td>Only if you enable notifications, so we can send reading reminders to your device.</td></tr>
       <tr><td><strong>Usage events</strong></td><td>A small set of product analytics — see “Analytics” below.</td></tr>
     </tbody>
   </table>
+
+  <p><strong>Book files stay on your phone.</strong> EPUB and PDF files you open in
+  Quire's reader are stored only on your device and are never uploaded; we receive only
+  the highlights, notes, bookmarks and reading position listed above.</p>
 
   <p>We do <strong>not</strong> collect your location, contacts, calendar, microphone,
   or the contents of your device. The camera is used only when you choose to scan a
@@ -89,7 +95,7 @@
   <h2>Analytics</h2>
   <p>We use <strong>PostHog</strong> to understand how the app is used. It records a
   handful of named events — completing onboarding, finishing a reading session, adding
-  a book, using the mood recommender, checking in for the day — along with your account
+  a book, checking in for the day — along with your account
   identifier and basic properties of the event (for example how many pages a session
   covered).</p>
   <p>We do not use advertising identifiers, we do not build advertising profiles, and
@@ -113,6 +119,7 @@
       <tr><td><strong>Supabase</strong> — database, authentication and file storage</td><td>All of your account and reading data. This is where Quire's data lives.</td></tr>
       <tr><td><strong>PostHog</strong> — product analytics</td><td>Your account identifier and the usage events described above.</td></tr>
       <tr><td><strong>Google Books API</strong> and <strong>Open Library</strong> — book catalogue</td><td>The words you type when searching for a book. No account identifier is sent.</td></tr>
+      <tr><td><strong>Project Gutenberg</strong> — free public-domain books</td><td>The words you type when searching free books, and requests for the books you download. No account identifier is sent.</td></tr>
       <tr><td><strong>Anthropic</strong> — AI book recommendations</td><td>Only when you use the mood recommender: the mood you describe, your genre preferences, and the titles of a few books you've read recently. No name or email is sent.</td></tr>
       <tr><td><strong>Expo push service</strong>, <strong>Google Firebase Cloud Messaging</strong> (Android) and <strong>Apple Push Notification service</strong> (iPhone)</td><td>Your notification token and the text of notifications, only if you enable them.</td></tr>
       <tr><td><strong>Google</strong> — if you sign in with Google</td><td>Standard sign-in. Google gives us your email address and basic profile; we don't get access to anything else in your Google account.</td></tr>

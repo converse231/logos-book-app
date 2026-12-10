@@ -17,6 +17,7 @@ import { PasswordInput } from '@/components/shared/PasswordInput';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
+import { friendly } from '@/lib/friendlyError';
 import { useEnterApp } from '@/components/navigation/enterApp';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -54,7 +55,7 @@ export default function ForgotPassword() {
       setNotice(`We emailed a reset code to ${email.trim()}.`);
       setSent(true);
     } catch (e: any) {
-      setError(e?.message ?? 'Could not send a reset code. Check the email and try again.');
+      setError(friendly(e, 'Could not send a reset code. Check the email and try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -68,7 +69,7 @@ export default function ForgotPassword() {
       await api.resetPassword(email, code, password);
       enterApp();
     } catch (e: any) {
-      setError(e?.message ?? 'That code was invalid or expired. Request a new one.');
+      setError(friendly(e, 'That code was invalid or expired. Request a new one.'));
     } finally {
       setSubmitting(false);
     }

@@ -31,6 +31,7 @@
 // without it colours are converted the plain way.
 import { build, transform } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const FOLIATE = 'node_modules/foliate-js';
 const commit = JSON.parse(readFileSync('package.json', 'utf8')).devDependencies['foliate-js'].split('#')[1];
@@ -142,14 +143,33 @@ const bundle = async (plugins) =>
 // A literal "</script" inside a bundle would end its inline script early.
 const safe = (js) => js.replace(/<\/script/gi, '<\\/script');
 
-const page = (scripts) => `<!doctype html>
+// Content-Security-Policy: only OUR inline scripts run (by hash). The book's
+// sections load in blob: iframes, which inherit this policy, and foliate has
+// to give them allow-scripts, so without it an EPUB's own JavaScript could run,
+// talk to the app over the bridge and send the book (and highlights) anywhere.
+// No network at all: images, fonts and styles come from the book as blob:/data:.
+// 'wasm-unsafe-eval' is for pdf.js's decoders; blob: workers for its worker.
+const csp = (bodies) => [
+  "default-src 'none'",
+  `script-src ${bodies.map((b) => `'sha256-${createHash('sha256').update(b).digest('base64')}'`).join(' ')} 'wasm-unsafe-eval'`,
+  'worker-src blob:',
+  "style-src 'unsafe-inline' blob: data:",
+  'img-src blob: data:',
+  'font-src blob: data:',
+  'media-src blob: data:',
+  'connect-src blob: data:',
+  'frame-src blob: about:',
+].join('; ');
+
+const page = (bodies) => `<!doctype html>
 <html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${csp(bodies)}">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; -webkit-tap-highlight-color: transparent; }
   foliate-view { display: block; height: 100%; }
 </style></head>
-<body>${scripts}</body></html>`;
+<body>${bodies.map((b) => `<script>${b}</script>`).join('')}</body></html>`;
 
 const write = (file, name, html) => {
   writeFileSync(
@@ -164,7 +184,7 @@ export const ${name} = ${JSON.stringify(html)};
 };
 
 // EPUB reader.
-write('lib/reader/readerHtml.ts', 'READER_HTML', page(`<script>${safe(await bundle([stubPdf, safeCenter]))}</script>`));
+write('lib/reader/readerHtml.ts', 'READER_HTML', page([safe(await bundle([stubPdf, safeCenter]))]));
 
 // PDF reader: the worker first (as text → blob: URL), then the page.
 const worker = (await transform(readFileSync(`${FOLIATE}/vendor/pdfjs/pdf.worker.mjs`, 'utf8'), {
@@ -180,5 +200,5 @@ window.__PDF_WORKER_URL__ = URL.createObjectURL(new Blob([${JSON.stringify(worke
 write(
   'lib/reader/readerPdfHtml.ts',
   'READER_PDF_HTML',
-  page(`<script>${safe(bootWorker)}</script><script>${safe(await bundle([inlinePdf, safeCenter]))}</script>`),
+  page([safe(bootWorker), safe(await bundle([inlinePdf, safeCenter]))]),
 );

@@ -28,7 +28,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { useApi } from '@/services/ApiContext';
 import { useAppStore } from '@/stores/appStore';
 import { NotificationSettings, ThemePref, UserProfile } from '@/services/types';
-import { notificationsBlocked, registerForPushNotifications } from '@/lib/notifications';
+import { notificationStatus, registerForPushNotifications } from '@/lib/notifications';
 import { openPrivacyPolicy } from '@/lib/legal';
 import { loadReaderPrefs, saveReaderPrefs } from '@/lib/reader/ebooks';
 import { resetTips } from '@/lib/tips';
@@ -72,7 +72,8 @@ export default function Settings() {
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [notif, setNotif] = useState<NotificationSettings | null>(null);
-  const [blocked, setBlocked] = useState(false);
+  const [permission, setPermission] = useState<Awaited<ReturnType<typeof notificationStatus>>>('unavailable');
+  const blocked = permission === 'denied';
   const [autoTrack, setAutoTrack] = useState(false);
   const [tipsReset, setTipsReset] = useState(false);
   const [busy, setBusy] = useState<'export' | 'delete' | null>(null);
@@ -83,7 +84,7 @@ export default function Settings() {
       api.getProfile().then((p) => alive && setProfile(p)).catch(() => {});
       api.getNotificationSettings().then((n) => alive && setNotif(n)).catch(() => {});
       // Re-checked on every focus: the fix happens in the phone's Settings app.
-      notificationsBlocked().then((b) => alive && setBlocked(b));
+      notificationStatus().then((p) => alive && setPermission(p));
       loadReaderPrefs().then((p) => alive && setAutoTrack(p.autoTrack));
       return () => { alive = false; };
     }, [api])
@@ -98,7 +99,7 @@ export default function Settings() {
     Haptics.selectionAsync();
     try {
       if (patch.enabled === true) {
-        registerForPushNotifications(api).finally(() => notificationsBlocked().then(setBlocked));
+        registerForPushNotifications(api).finally(() => notificationStatus().then(setPermission));
       }
       await api.updateNotificationSettings(patch);
     } catch {
@@ -306,6 +307,20 @@ export default function Settings() {
                 <Ionicons name="alert-circle" size={20} color={t.ember} />
                 <Text style={[styles.blockedText, { color: t.text }]}>
                   Your phone is blocking Quire’s notifications. <Text style={{ color: t.accentText, fontFamily: FONTS.uiBold }}>Open settings</Text>
+                </Text>
+              </Pressable>
+            ) : notif?.enabled && permission === 'undetermined' ? (
+              // On in Quire, never asked by the phone (the switch defaults to on, so
+              // turning it on never happened): one tap shows the system prompt.
+              <Pressable
+                onPress={() => registerForPushNotifications(api).finally(() => notificationStatus().then(setPermission))}
+                accessibilityRole="button"
+                accessibilityLabel="Notifications aren't allowed yet. Allow notifications"
+                style={({ pressed }) => [styles.blocked, { backgroundColor: t.emberMuted, borderBottomColor: t.border }, pressed && { opacity: 0.8 }]}
+              >
+                <Ionicons name="notifications-outline" size={20} color={t.ember} />
+                <Text style={[styles.blockedText, { color: t.text }]}>
+                  Quire can’t notify you yet. <Text style={{ color: t.accentText, fontFamily: FONTS.uiBold }}>Allow notifications</Text>
                 </Text>
               </Pressable>
             ) : null}

@@ -33,7 +33,8 @@ export default function AgeGate() {
 
   const [index, setIndex] = useState(DEFAULT_INDEX);
   const [submitting, setSubmitting] = useState(false);
-  const [blocked, setBlocked] = useState(false);
+  const blocked = useOnboardingStore((s) => s.under13);
+  const blockUnder13 = useOnboardingStore((s) => s.blockUnder13);
 
   const birthYear = YEARS[index];
   const age = useMemo(() => CURRENT_YEAR - birthYear, [birthYear]);
@@ -43,7 +44,10 @@ export default function AgeGate() {
     try {
       const { isUnder13, isMinor } = await api.updateBirthYear(birthYear);
       if (isUnder13) {
-        setBlocked(true);
+        blockUnder13();
+        // A child who came in through Google on the sign-in screen holds a live
+        // session; don't leave them signed in behind the block.
+        api.signOut().catch((e) => console.warn('[age-gate] signOut', e));
         return;
       }
       setBirthYear(birthYear, isMinor);

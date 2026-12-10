@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View, useWindowDimensions, BackHandler } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +14,7 @@ import { ReadingCarousel } from '@/components/session/ReadingCarousel';
 import { NumberField } from '@/components/session/NumberField';
 import { FinishToggle } from '@/components/session/FinishToggle';
 import { finishBook, nearTheEnd } from '@/components/library/bookProgress';
+import { ErrorState } from '@/components/shared/ErrorState';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { PressChip } from '@/components/shared/PressChip';
 import { HeaderIconButton } from '@/components/shared/ScreenHeader';
@@ -55,9 +56,14 @@ export default function ReadToday() {
   const [markFinished, setMarkFinished] = useState(false);
   const [logging, setLogging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The shelf could not be loaded (offline). Not "No books yet": that told a
+  // reader with a full shelf to add a book.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    setLoadFailed(false);
     api.getHomeData()
       .then((h) => alive && setAlreadyRead(h.streak.lastReadLocalDate === localDateString()))
       .catch(() => alive && setAlreadyRead(false));
@@ -65,11 +71,25 @@ export default function ReadToday() {
     api.getUserBooks('reading')
       .then((reading) => (reading.length > 0 ? reading : api.getUserBooks()))
       .then((list) => alive && setBooks(list))
-      .catch(() => alive && setBooks([]));
+      .catch((e) => {
+        console.warn('[read-today] shelf not loaded', e);
+        if (alive) setLoadFailed(true);
+      });
     return () => { alive = false; };
-  }, [api]);
+  }, [api, reload]);
 
   const close = () => router.back();
+
+  // Android back on "How did it go?" returns to the book picker, like the header
+  // arrow, instead of closing the sheet and losing what was typed.
+  useEffect(() => {
+    if (step !== 'details') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setStep('pick');
+      return true;
+    });
+    return () => sub.remove();
+  }, [step]);
   const selected = books && index < books.length ? books[index] : null;
 
   const isAudio = selected?.format === 'audiobook';
@@ -155,7 +175,9 @@ export default function ReadToday() {
           <HeaderIconButton icon="close" accessibilityLabel="Close" onPress={close} />
         </View>
 
-        {books === null || alreadyRead === null ? (
+        {loadFailed ? (
+          <ErrorState onRetry={() => setReload((n) => n + 1)} message="We couldn't load your books. Check your connection and try again." />
+        ) : books === null || alreadyRead === null ? (
           <View style={styles.center}><LoadingIndicator /></View>
         ) : books.length === 0 ? (
           <View style={styles.center}>

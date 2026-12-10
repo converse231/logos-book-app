@@ -10,12 +10,16 @@ import assert from 'node:assert/strict';
 
 const MIN_GENRES = 2;
 
+const NAME_BAD = /[<>{}[\]\\/|@#$%^*=+~`"]/;
+const isValidName = (s) => s.length >= 2 && s.length <= 24 && !NAME_BAD.test(s) && !/^\d+$/.test(s);
+
 function firstIncompleteStep(s) {
+  if (s.under13) return 1;
   if (s.birthYear == null) return s.genres.length === 0 && !s.username ? 0 : 1;
   if (s.genres.length < MIN_GENRES) return 2;
   if (!s.goalSet) return 3;
   if (!s.bookStepDone) return 4;
-  if (!s.username.trim()) return 5;
+  if (!isValidName(s.username.trim())) return 5;
   return 6;
 }
 
@@ -47,5 +51,13 @@ assert.equal(
   2,
   'a missing genre pick must not be skipped just because later answers exist'
 );
+
+// A half-typed or junk name is not an answered name step.
+assert.equal(firstIncompleteStep({ ...full, username: 'J' }), 5);
+assert.equal(firstIncompleteStep({ ...full, username: '@#' }), 5);
+
+// An under-13 block outlives back, Get started and relaunch (COPPA).
+assert.equal(firstIncompleteStep({ ...blank, under13: true }), 1);
+assert.equal(firstIncompleteStep({ ...full, under13: true }), 1);
 
 console.log('firstIncompleteStep: all checks passed');

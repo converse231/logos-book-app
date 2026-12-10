@@ -19,6 +19,7 @@ import { HeaderIconButton } from '@/components/shared/ScreenHeader';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { AppleButton, useAppleAuthAvailable } from '@/components/auth/AppleButton';
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
+import { friendly } from '@/lib/friendlyError';
 import { useEnterApp } from '@/components/navigation/enterApp';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -60,11 +61,11 @@ export default function SignIn() {
     setError(null);
     try {
       await api.signInWithGoogle();
-      router.replace('/' as Href); // boot redirect decides: home, or finish onboarding
+      enterApp(); // boot redirect decides: home, or finish onboarding
     } catch (e: any) {
       // Backing out of the browser is a choice, not a failure.
       if (e?.message !== 'GOOGLE_CANCELLED') {
-        setError(e?.message ?? 'Could not sign in with Google. Try again.');
+        setError(friendly(e, 'Could not sign in with Google. Try again.'));
       }
     } finally {
       setGoogling(false);
@@ -79,10 +80,10 @@ export default function SignIn() {
     setError(null);
     try {
       await api.signInWithApple();
-      router.replace('/' as Href);
+      enterApp();
     } catch (e: any) {
       if (e?.message !== 'APPLE_CANCELLED') {
-        setError(e?.message ?? 'Could not sign in with Apple. Try again.');
+        setError(friendly(e, 'Could not sign in with Apple. Try again.'));
       }
     } finally {
       setAppling(false);
@@ -97,7 +98,7 @@ export default function SignIn() {
       await api.signIn(email, password);
       enterApp();
     } catch (e: any) {
-      setError(e?.message ?? 'Could not sign in. Check your email and password.');
+      setError(friendly(e, 'Could not sign in. Check your email and password.'));
     } finally {
       setSubmitting(false);
     }
@@ -111,7 +112,7 @@ export default function SignIn() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <HeaderIconButton onPress={() => router.back()} />
+          <HeaderIconButton onPress={() => (router.canGoBack() ? router.back() : router.replace('/(onboarding)/welcome' as Href))} />
 
           <View style={styles.header}>
             <Text style={[styles.title, { color: t.text }]}>WELCOME BACK</Text>
@@ -186,7 +187,7 @@ export default function SignIn() {
               disabled={submitting || appling}
             />
             <Pressable
-              onPress={() => router.replace('/(onboarding)/welcome' as Href)}
+              onPress={() => router.dismissTo('/(onboarding)/welcome' as Href)}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Create a new account"

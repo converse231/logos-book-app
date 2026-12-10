@@ -80,7 +80,13 @@ export default function Index() {
         setBoot({ phase: 'error' });
         return;
       }
-      if (data?.onboarding_completed_at) setBoot({ phase: 'home' });
+      if (data?.onboarding_completed_at) {
+        // Funnel answers left on the device (sign-in from mid-funnel, or a kill
+        // between complete_onboarding and reset) would otherwise hand the next
+        // person on this phone someone else's birth year past the age gate.
+        useOnboardingStore.getState().reset();
+        setBoot({ phase: 'home' });
+      }
       else setBoot({ phase: 'onboarding', step: resumeStep() });
     };
 

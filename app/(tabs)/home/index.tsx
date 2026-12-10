@@ -16,6 +16,7 @@ import { FONTS, PALETTE, BORDER_WIDTH, BORDER_WIDTH_THICK, SHADOW, NO_FONT_PAD, 
 import { useApi } from '@/services/ApiContext';
 import { HomeData, StatsData, UserBook } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
+import { FirstTimeTip } from '@/components/tour/FirstTimeTip';
 import { PressBlock } from '@/components/shared/PressBlock';
 import { Card } from '@/components/shared/Card';
 import { BookCover } from '@/components/shared/BookCover';
@@ -273,6 +274,7 @@ export default function Home() {
 
   return (
     <ScreenBackground>
+      <FirstTimeTip id="whats-new-1-1" delay={1500} />
       {/* One 200ms fade, not a nine-block stagger: Home is the most-opened screen,
           and START READING shouldn't wait for decoration. */}
       <Animated.View style={styles.fill} entering={reduce ? undefined : FadeIn.duration(200).easing(EASE.out)}>
@@ -372,12 +374,12 @@ export default function Home() {
                   <View style={styles.bookProgress}>
                     <ProgressBar animateOnMount={false}
                       value={data.activeBook.currentPage}
-                      max={data.activeBook.book.pageCount ?? 1}
+                      max={(data.activeBook.pageCountOverride ?? data.activeBook.book.pageCount) ?? 1}
                       height={6}
                     />
                     <Text style={[styles.pageText, { color: t.textTer }]}>
                       page {data.activeBook.currentPage}
-                      {data.activeBook.book.pageCount ? ` of ${data.activeBook.book.pageCount}` : ''}
+                      {(data.activeBook.pageCountOverride ?? data.activeBook.book.pageCount) ? ` of ${(data.activeBook.pageCountOverride ?? data.activeBook.book.pageCount)}` : ''}
                     </Text>
                   </View>
                 </View>

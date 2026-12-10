@@ -12,14 +12,14 @@ import { SheetScaffold } from '@/components/shared/SheetScaffold';
 import { BookCover } from '@/components/shared/BookCover';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { Kicker } from '@/components/shared/Kicker';
-import { NotAnEpubError, attachEbook, copyIncomingToCache, isPdfFile, pickEpubToCache } from '@/lib/reader/ebooks';
+import { FileTooLargeError, MAX_BOOK_MB, NotAnEpubError, attachEbook, copyIncomingToCache, isPdfFile, pickEpubToCache } from '@/lib/reader/ebooks';
 import { readEpubMeta, readPdfMeta, sameBook, type EpubMeta } from '@/lib/reader/epubMeta';
 import { CLASSICS, downloadClassic } from '@/lib/reader/classics';
 import { shortTitle } from '@/lib/reader/gutenberg';
 import { track } from '@/lib/analytics';
 import { FirstTimeTip } from '@/components/tour/FirstTimeTip';
 
-type Failure = 'drm' | 'not-epub' | 'download' | 'add';
+type Failure = 'drm' | 'not-epub' | 'too-large' | 'download' | 'add';
 
 // Turns an EPUB or PDF file into a book on the shelf, then opens it in the reader.
 //
@@ -61,8 +61,10 @@ export default function ImportEpub() {
   const file = useRef<File | null>(null);
   const used = useRef(false);
 
+  const alive = useRef(true);
   // A cached file nobody chose a book for is deleted on the way out.
   useEffect(() => () => {
+    alive.current = false;
     if (!used.current && file.current?.exists) {
       try { file.current.delete(); } catch (e) { console.warn('[import-epub] cleanup', e); }
     }
@@ -95,6 +97,11 @@ export default function ImportEpub() {
         : await pickEpubToCache();
       if (!f) {
         router.back(); // picker cancelled
+        return;
+      }
+      if (!alive.current) {
+        // Closed mid-download/copy: the cleanup above already ran without it.
+        try { f.delete(); } catch (e) { console.warn('[import-epub] cleanup', e); }
         return;
       }
       file.current = f;
@@ -133,7 +140,8 @@ export default function ImportEpub() {
       await search(q);
     } catch (e) {
       console.warn('[import-epub] failed', e);
-      if (e instanceof NotAnEpubError || String((e as Error)?.message) === 'NOT_EPUB') setFailure('not-epub');
+      if (e instanceof FileTooLargeError) setFailure('too-large');
+      else if (e instanceof NotAnEpubError || String((e as Error)?.message) === 'NOT_EPUB') setFailure('not-epub');
       else setFailure(classicBook ? 'download' : 'not-epub');
     }
   };
@@ -187,6 +195,7 @@ export default function ImportEpub() {
     const copy: Record<Failure, [string, string]> = {
       drm: ['This book is locked with DRM', 'Books bought on Kindle, Apple Books, Kobo or Google Play only open in their own apps. Quire can open DRM-free EPUBs and PDFs.'],
       'not-epub': ['That file can’t be read', 'Quire opens EPUB and PDF files. This one may be damaged or a different kind of file. Try exporting it again, or pick another.'],
+      'too-large': ['That file is too big to open', `Quire opens books up to ${MAX_BOOK_MB} MB on this phone. Large scanned PDFs often go over; a smaller export of the same book will open.`],
       download: ['The download didn’t finish', 'Check your connection and try again.'],
       add: ['Couldn’t add the book', 'Check your connection and try again.'],
     };
@@ -200,7 +209,7 @@ export default function ImportEpub() {
           <View style={styles.failBtn}>
             {failure === 'download' || failure === 'add' ? (
               <PrimaryButton label="Try again" onPress={failure === 'add' ? () => setFailure(null) : start} />
-            ) : failure === 'not-epub' && !classicBook && !incoming ? (
+            ) : (failure === 'not-epub' || failure === 'too-large') && !classicBook && !incoming ? (
               <PrimaryButton label="Pick another file" onPress={start} />
             ) : (
               <PrimaryButton label="Close" variant="secondary" onPress={close} />

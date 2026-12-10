@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -212,7 +213,7 @@ export default function SessionTracker() {
           format: snap.sessionBook.format,
           startedAtMs: snap.startedAtMs,
           startPage: snap.sessionBook.currentPage,
-          pageCount: snap.sessionBook.book.pageCount,
+          pageCount: snap.sessionBook.pageCountOverride ?? snap.sessionBook.book.pageCount,
         });
         setPhase('running');
       } else if (snap) {
@@ -317,6 +318,20 @@ export default function SessionTracker() {
     };
   }, []);
 
+  // A running session has no close button (Stop is the way out), so Android's
+  // back would drop the reader on Home with no sign the clock is still going.
+  useEffect(() => {
+    if (phase !== 'running') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      Alert.alert('Still reading?', 'Your timer is running. Stop it to save this session.', [
+        { text: 'Keep reading', style: 'cancel' },
+        { text: 'Leave, keep timing', onPress: () => router.back() },
+      ]);
+      return true;
+    });
+    return () => sub.remove();
+  }, [phase, router]);
+
   // Safety net: clear any live activity if the tracker unmounts (idempotent).
   useEffect(() => () => { endReadingActivity(); }, []);
 
@@ -383,8 +398,8 @@ export default function SessionTracker() {
       coverUrl: b.book.coverUrl,
       format: b.format,
       startedAtMs: startedAtRef.current,
-      startPage: b.currentPage,
-      pageCount: b.book.pageCount,
+      startPage: start,
+      pageCount: b.pageCountOverride ?? b.book.pageCount,
     });
     revealDetails();
   };

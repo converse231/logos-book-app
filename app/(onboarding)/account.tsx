@@ -16,7 +16,7 @@ import { FONTS, BORDER_WIDTH_THICK, RADIUS } from '@/theme/tokens';
 import { useApi } from '@/services/ApiContext';
 import { track } from '@/lib/analytics';
 import { useAppStore } from '@/stores/appStore';
-import { TOTAL_STEPS, useOnboardingStore } from '@/stores/onboardingStore';
+import { TOTAL_STEPS, isValidName, useOnboardingStore } from '@/stores/onboardingStore';
 import { OnboardingScaffold } from '@/components/onboarding/OnboardingScaffold';
 import { PasswordInput } from '@/components/shared/PasswordInput';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
@@ -25,14 +25,11 @@ import { AppleButton, useAppleAuthAvailable } from '@/components/auth/AppleButto
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
 import { openPrivacyPolicy } from '@/lib/legal';
 
+import { friendly } from '@/lib/friendlyError';
+import { markTipSeen } from '@/lib/tips';
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// A dropped connection surfaces as "TypeError: Network request failed" - say it in words.
-const friendly = (e: any, fallback: string): string => {
-  const msg: string = e?.message ?? '';
-  if (/network|fetch|timed? ?out/i.test(msg)) return "You're offline. Check your connection and try again.";
-  return msg || fallback;
-};
 
 // Step 7 of 7 — the ONLY thing this screen does is get the reader an account,
 // then flush the buffered funnel through the single `complete_onboarding` RPC.
@@ -83,7 +80,7 @@ export default function Account() {
       router.replace('/(onboarding)/age-gate' as Href);
       return false;
     }
-    if (!username.trim()) {
+    if (!isValidName(username.trim())) {
       router.replace('/(onboarding)/reader' as Href);
       return false;
     }
@@ -98,7 +95,10 @@ export default function Account() {
        lands here signed into their REAL account. Running complete_onboarding
        then replaced their name, genres and goal with the new answers, and the
        upload below overwrote their avatar file. Checked first, so neither runs. */
-    const existing = await api.getProfile().catch(() => null);
+    // A failed lookup is NOT "no profile": swallowing it here re-ran the funnel
+    // over a real account on a flaky connection. hasProfile throws on network
+    // errors, so the reader sees the error and retries instead.
+    const existing = (await api.hasProfile()) ? await api.getProfile() : null;
     if (existing?.onboardingCompletedAt) {
       reset();
       router.replace('/(tabs)/home' as Href);
@@ -140,6 +140,7 @@ export default function Account() {
       }
     }
     reset(); // persisted store — don't leak these answers into the next account
+    await markTipSeen('whats-new-1-1'); // everything is new to a new reader
     track('onboarding_completed', { firstBook: !!firstBook });
     router.replace('/(tabs)/home' as Href);
   };

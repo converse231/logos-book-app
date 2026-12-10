@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +20,7 @@ import { buyLinks, findOnGutenberg, findOpenLibraryLoan, type OpenLibraryLoan } 
 export function GetThisBook({ title, authors, isbn13 }: { title: string; authors: string[]; isbn13?: string | null }) {
   const t = useTheme();
   const router = useRouter();
+  const opening = useRef(0);
   // undefined = checking, null = not on Gutenberg, 'unknown' = the check failed
   // (offline): then no claim either way, just the links.
   const [free, setFree] = useState<FreeBook | null | 'unknown' | undefined>(undefined);
@@ -72,6 +73,8 @@ export function GetThisBook({ title, authors, isbn13 }: { title: string; authors
         // Public domain: read it right here.
         <Pressable
           onPress={() => {
+            if (Date.now() - opening.current < 1000) return; // one sheet, one download
+            opening.current = Date.now();
             Haptics.selectionAsync();
             router.push(
               `/(modals)/import-epub?classic=${free.id}&title=${encodeURIComponent(free.title)}&author=${encodeURIComponent(free.author ?? '')}` as Href,

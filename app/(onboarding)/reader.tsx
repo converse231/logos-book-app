@@ -14,18 +14,11 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { FONTS, BORDER_WIDTH, RADIUS } from '@/theme/tokens';
-import { TOTAL_STEPS, useOnboardingStore } from '@/stores/onboardingStore';
+import { TOTAL_STEPS, isValidName, useOnboardingStore } from '@/stores/onboardingStore';
 import { OnboardingScaffold } from '@/components/onboarding/OnboardingScaffold';
 import { PrimaryButton } from '@/components/shared/PrimaryButton';
 import { KeyboardLift } from '@/components/shared/KeyboardLift';
 
-/* ANY REAL NAME (2026-10-15). This was /^[A-Za-z0-9 _'-]{2,24}$/, which refused
-   José, Zoë, Siobhán and every name not written in ASCII - a sign-up blocker
-   with an error that blamed the reader. The server stores them fine (verified
-   against complete_onboarding). Refuse only markup-ish symbols and a bare
-   number, which would read as broken in a greeting. */
-const NAME_BAD = /[<>{}[\]\\/|@#$%^*=+~`"]/;
-const isValidName = (s: string) => s.length >= 2 && s.length <= 24 && !NAME_BAD.test(s) && !/^\d+$/.test(s);
 
 // Step 6 of 7 — IDENTITY ONLY: who's reading, and (optionally) their face.
 //

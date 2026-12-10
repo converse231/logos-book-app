@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   Easing,
@@ -115,8 +115,9 @@ export default function StreakRestored() {
         <Animated.View entering={reduce ? undefined : FadeIn.delay(860).duration(440).easing(EASE.out)} style={styles.actions} {...armed}>
           <PressBlock
             emphasis="primary"
-            onPress={close}
-            accessibilityLabel={countedToday ? 'Continue' : 'Start reading'}
+            // "READ TODAY" has to lead somewhere to read: the check-in sheet.
+            onPress={countedToday ? close : () => router.replace('/(modals)/read-today' as Href)}
+            accessibilityLabel={countedToday ? 'Continue' : 'Log today’s reading'}
             style={[styles.cta, { backgroundColor: tier.ray, borderColor: INK }]}
           >
             <Ionicons name={countedToday ? 'checkmark' : 'book'} size={19} color={INK} />

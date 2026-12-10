@@ -104,7 +104,9 @@ export const FAB_RISE = 16;
  * sits closer than 12dp to the screen edge on a phone without one.
  */
 export const TAB_BAR_SIDE = 16;
-export const tabBarBottom = (insetBottom: number) => Math.max(insetBottom - 10, 12);
+// An inset over ~30dp is Android's 3-button bar: real buttons, so sit above it.
+export const tabBarBottom = (insetBottom: number) =>
+  insetBottom > 30 ? insetBottom + 8 : Math.max(insetBottom - 10, 12);
 
 /**
  * Bottom padding a tab screen's scroller needs so its last item clears the

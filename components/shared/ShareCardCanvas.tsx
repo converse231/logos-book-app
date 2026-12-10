@@ -98,7 +98,7 @@ function Txt({
   children: ReactNode;
 }) {
   return (
-    <Text
+    <Text allowFontScaling={false}
       numberOfLines={lines}
       style={[
         {
@@ -302,7 +302,7 @@ function Route({ c }: { c: Ctx }) {
                 <Txt c={c} size={w * 0.034} font={FONTS.mono} tone="secondary" caps>{g.label}</Txt>
                 <Txt c={c} size={w * 0.075} font={FONTS.uiBold}>
                   {g.value}
-                  {g.unit ? <Text style={{ fontSize: w * 0.04 }}>{g.unit}</Text> : null}
+                  {g.unit ? <Text allowFontScaling={false} style={{ fontSize: w * 0.04 }}>{g.unit}</Text> : null}
                 </Txt>
               </View>
             ))}
@@ -333,7 +333,7 @@ function Grid({ c }: { c: Ctx }) {
             <Txt c={c} size={w * 0.038} font={FONTS.mono} tone="secondary" caps>{g.label}</Txt>
             <Txt c={c} size={w * 0.125} lh={w * 0.135} font={FONTS.uiBold} hero lines={1}>
               {g.value}
-              {g.unit ? <Text style={{ fontSize: w * 0.055, fontFamily: FONTS.uiSemiBold }}>{g.unit}</Text> : null}
+              {g.unit ? <Text allowFontScaling={false} style={{ fontSize: w * 0.055, fontFamily: FONTS.uiSemiBold }}>{g.unit}</Text> : null}
             </Txt>
           </View>
         ))}
@@ -374,7 +374,7 @@ function Progress({ c }: { c: Ctx }) {
         </Svg>
         <Txt c={c} size={w * 0.19} lh={w * 0.2} font={FONTS.uiBold} hero align="center">
           {Math.round(e * 100)}
-          <Text style={{ fontSize: w * 0.085 }}>%</Text>
+          <Text allowFontScaling={false} style={{ fontSize: w * 0.085 }}>%</Text>
         </Txt>
         <Txt c={c} size={w * 0.034} font={FONTS.monoBold} tone="secondary" caps align="center">through</Txt>
       </View>
@@ -444,7 +444,7 @@ function StreakCard({ c }: { c: Ctx }) {
                     alignItems: 'center', justifyContent: 'center',
                   }}
                 >
-                  <Text style={{ fontFamily: FONTS.monoBold, fontSize: w * 0.032, color: read ? PALETTE.ink : ink.primary }}>{d.letter}</Text>
+                  <Text allowFontScaling={false} style={{ fontFamily: FONTS.monoBold, fontSize: w * 0.032, color: read ? PALETTE.ink : ink.primary }}>{d.letter}</Text>
                 </View>
               );
             })}
@@ -562,7 +562,7 @@ function QuoteCard({ c }: { c: Ctx }) {
   return (
     <>
       <View>
-        <Text
+        <Text allowFontScaling={false}
           style={[
             { fontFamily: FONTS.serifBold, fontSize: w * 0.22, lineHeight: w * 0.17, color: PALETTE.accent },
             c.ink.headlineShadow,
@@ -632,7 +632,7 @@ function Bookmark({ c }: { c: Ctx }) {
               <Txt c={paperInk} size={w * 0.028} font={FONTS.monoBold} tone="secondary" caps style={plain}>{g.label}</Txt>
               <Txt c={paperInk} size={w * 0.085} lh={w * 0.095} font={FONTS.uiBold} style={plain}>
                 {g.value}
-                {g.unit ? <Text style={{ fontSize: w * 0.04 }}>{g.unit}</Text> : null}
+                {g.unit ? <Text allowFontScaling={false} style={{ fontSize: w * 0.04 }}>{g.unit}</Text> : null}
               </Txt>
             </View>
           ))}

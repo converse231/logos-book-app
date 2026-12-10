@@ -10,7 +10,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { QExpression } from '@/components/shared/Q';
 
-export type TipId = 'reader' | 'import' | 'free-books' | 'collection' | 'jar' | 'share-card';
+export type TipId = 'reader' | 'import' | 'free-books' | 'collection' | 'jar' | 'share-card' | 'whats-new-1-1';
 
 export interface Tip {
   q: QExpression;
@@ -20,6 +20,18 @@ export interface Tip {
 
 /** The reader's guide is its own overlay (components/reader/ReaderGuide.tsx). */
 export const TIPS: Record<Exclude<TipId, 'reader'>, Tip> = {
+  // Shown once on Home to readers who had the app before 1.1 (onboarding marks it
+  // seen, so a new reader is not told what is "new"). Next release: a new id.
+  'whats-new-1-1': {
+    q: 'proud',
+    title: 'New in Quire',
+    points: [
+      'Read EPUBs and PDFs right in Quire, with highlights, notes and bookmarks.',
+      'Free classics: thousands of public-domain books, one tap to start reading.',
+      'Share a favourite passage as a quote card.',
+      'A new curio shelf, Many worlds: one bookmark, thirteen art styles.',
+    ],
+  },
   import: {
     q: 'thinking',
     title: 'Which book is this?',
@@ -174,7 +186,8 @@ const KEY = 'quire.tipsSeen.v1';
 async function seen(): Promise<string[]> {
   try {
     return JSON.parse((await AsyncStorage.getItem(KEY)) ?? '[]') as string[];
-  } catch {
+  } catch (e) {
+    console.warn('[tips] read failed', e);
     return [];
   }
 }
@@ -182,7 +195,8 @@ async function seen(): Promise<string[]> {
 export async function hasSeenTip(id: TipId): Promise<boolean> {
   try {
     return (await seen()).includes(id);
-  } catch {
+  } catch (e) {
+    console.warn('[tips] check failed', e);
     // A storage failure must not pop the tip on every visit.
     return true;
   }
@@ -192,8 +206,8 @@ export async function hasSeenTip(id: TipId): Promise<boolean> {
 export async function resetTips(): Promise<void> {
   try {
     await AsyncStorage.removeItem(KEY);
-  } catch {
-    /* nothing to undo */
+  } catch (e) {
+    console.warn('[tips] reset failed', e);
   }
 }
 
@@ -201,7 +215,7 @@ export async function markTipSeen(id: TipId): Promise<void> {
   try {
     const ids = await seen();
     if (!ids.includes(id)) await AsyncStorage.setItem(KEY, JSON.stringify([...ids, id]));
-  } catch {
-    /* seeing a tip twice is a small enough cost */
+  } catch (e) {
+    console.warn('[tips] save failed', e); // seeing a tip twice is a small enough cost
   }
 }

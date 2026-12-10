@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
 
 // EPUB and PDF files imported into the in-app reader. They live ONLY on this phone
 // (owner decision 2026-12-08: no upload, so no storage bill and no hosting of
@@ -57,6 +57,53 @@ export async function getEbook(userBookId: string): Promise<LocalEbook | null> {
 }
 
 export class NotAnEpubError extends Error {}
+export class FileTooLargeError extends Error {}
+
+/** The reader hands the whole file to the WebView as base64, which peaks at a few
+ *  times its size in memory; past this a low-RAM Android phone runs out.
+ *  ponytail: a fixed cap; stream it in acknowledged chunks to lift it. */
+export const MAX_BOOK_MB = 75;
+
+function checkSize(f: File) {
+  let size: number | null = null;
+  try {
+    size = f.size;
+  } catch (e) {
+    console.warn('[ebooks] size unknown', e); // let it through; the reader still copes with most
+  }
+  if (size != null && size > MAX_BOOK_MB * 1024 * 1024) throw new FileTooLargeError(String(size));
+}
+
+/** The first bytes of a file, without reading the rest of it. */
+export function headBytes(f: File, n: number): Uint8Array {
+  const h = f.open(FileMode.ReadOnly);
+  try {
+    return h.readBytesSync(n);
+  } finally {
+    h.close();
+  }
+}
+
+/** What a file really is, from its first bytes (a zip is an EPUB here). */
+function sniffBook(f: File): 'epub' | 'pdf' | null {
+  const b = headBytes(f, 5);
+  if (b[0] === 0x50 && b[1] === 0x4b) return 'epub';
+  if (String.fromCharCode(...b) === '%PDF-') return 'pdf';
+  return null;
+}
+
+/** A cached copy whose name lacks .epub/.pdf gets the one its bytes say. */
+async function withBookExtension(tmp: File, original: string): Promise<File> {
+  if (/\.(epub|pdf)$/i.test(tmp.name)) return tmp;
+  const kind = sniffBook(tmp);
+  if (!kind) {
+    tmp.delete();
+    throw new NotAnEpubError(original);
+  }
+  const named = new File(Paths.cache, `${tmp.name}.${kind}`);
+  await tmp.move(named);
+  return named;
+}
 
 /** PDFs open in the PDF build of the reader (fixed pages, no highlights). */
 export const isPdfFile = (nameOrUri: string) => /\.pdf$/i.test(nameOrUri);
@@ -75,10 +122,11 @@ export async function pickEpubToCache(): Promise<File | null> {
   });
   if (picked.canceled) return null;
   const src = picked.result;
-  if (!/\.(epub|pdf)$/i.test(src.name)) throw new NotAnEpubError(src.name);
+  checkSize(src);
+  // A name without .epub/.pdf is common for Android providers: trust the bytes.
   const tmp = new File(Paths.cache, `import-${Date.now()}-${src.name.replace(/[^\w.-]/g, '_')}`);
   await src.copy(tmp);
-  return tmp;
+  return withBookExtension(tmp, src.name);
 }
 
 /**
@@ -88,11 +136,19 @@ export async function pickEpubToCache(): Promise<File | null> {
  * content URIs often have none.
  */
 export async function copyIncomingToCache(uri: string): Promise<File> {
-  const base = decodeURIComponent(uri.split('/').pop() ?? '').replace(/[^\w.-]/g, '_') || 'book';
-  const name = /\.(epub|pdf)$/i.test(base) ? base : `${base}.epub`;
   const src = new File(uri);
-  const tmp = new File(Paths.cache, `import-${Date.now()}-${name}`);
+  checkSize(src);
+  // The provider's display name (content:// paths are opaque ids like msf_1234).
+  let display = '';
+  try {
+    display = src.name;
+  } catch (e) {
+    console.warn('[ebooks] no display name', e);
+  }
+  const base = (display || decodeURIComponent(uri.split('/').pop() ?? '')).replace(/[^\w.-]/g, '_') || 'book';
+  let tmp = new File(Paths.cache, `import-${Date.now()}-${base}`);
   await src.copy(tmp);
+  tmp = await withBookExtension(tmp, base);
   // iOS puts "Open in" files in Documents/Inbox; don't let copies pile up there.
   if (uri.includes('/Inbox/')) {
     try {
@@ -109,14 +165,23 @@ export async function attachEbook(userBookId: string, src: File, name = src.name
   const dir = new Directory(Paths.document, 'books');
   if (!dir.exists) dir.create({ intermediates: true });
   const index = await readIndex();
+  // New file in first, old one out after: a failed move (storage full) must not
+  // cost the reader the copy they already had.
+  const ext = isPdfFile(src.name) ? 'pdf' : 'epub';
+  const staged = new File(dir, `${userBookId}.incoming.${ext}`);
+  if (staged.exists) staged.delete();
+  await src.move(staged);
   // The earlier file may have the other extension (an EPUB replaced by a PDF).
   const old = index[userBookId] ? new File(index[userBookId].fileUri) : null;
   if (old?.exists) old.delete();
-  const dest = new File(dir, `${userBookId}.${isPdfFile(src.name) ? 'pdf' : 'epub'}`);
+  const dest = new File(dir, `${userBookId}.${ext}`);
   if (dest.exists) dest.delete();
-  await src.move(dest);
+  await staged.move(dest);
 
-  const entry: LocalEbook = { fileUri: dest.uri, name, cfi: null, fraction: 0, importedAt: Date.now() };
+  // Replacing a file: a position synced for the PREVIOUS one must not win, so
+  // stamp this one as newer. A first import keeps none, so a position synced
+  // from another phone still opens the book where it was left.
+  const entry: LocalEbook = { fileUri: dest.uri, name, cfi: null, fraction: 0, importedAt: Date.now(), ...(old ? { positionAt: Date.now() } : {}) };
   index[userBookId] = entry;
   await writeIndex(index);
   return entry;

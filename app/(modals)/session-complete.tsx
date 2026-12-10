@@ -16,6 +16,7 @@ import { FONTS, INK, BORDER_WIDTH, BORDER_WIDTH_THICK, RADIUS, NO_FONT_PAD } fro
 import { CENTER_COLUMN_FILL } from '@/theme/layout';
 import { glide, DURATION, HERO_FROM, EASE } from '@/theme/motion';
 import { useApi } from '@/services/ApiContext';
+import { askForPushOnce } from '@/lib/notifications';
 import { useSessionStore } from '@/stores/sessionStore';
 import { celebrationFor } from '@/lib/sessionCelebration';
 import { markLevelSeen } from '@/lib/levelCelebration';
@@ -81,6 +82,13 @@ export default function SessionComplete() {
       }),
     [finishedBook, result, active]
   );
+
+  // The first finished session is when "remind me to read" makes sense: ask for
+  // notifications once, after the celebration has landed (lib/notifications).
+  useEffect(() => {
+    const id = setTimeout(() => askForPushOnce(api), 2500);
+    return () => clearTimeout(id);
+  }, [api]);
 
   // Entrance: one spring, no loop.
   const pop = useSharedValue(reduce ? 1 : HERO_FROM);

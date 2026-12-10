@@ -65,6 +65,9 @@ const READER_KEYS = [
   'quire.jarSeen.v1',
   'quire.streakCelebrated.v1',
   'quire.streakBreakSeen.v1',
+  // An unfinished reader session (lib/reader/readRecovery): the next account on
+  // this phone must not be offered someone else's read.
+  'quire.readerSession.v1',
 ];
 
 export async function forgetReaderOnDevice(): Promise<void> {

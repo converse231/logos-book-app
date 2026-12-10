@@ -329,12 +329,19 @@ export const authApi: Partial<QuireApi> = {
 
   async resetPassword(email, code, newPassword) {
     // Recovery OTP → a live session; updateUser then sets the new password on it.
-    const { error: vErr } = await supabase.auth.verifyOtp({
-      email: email.trim(),
-      token: code.trim(),
-      type: 'recovery',
-    });
-    if (vErr) throw vErr;
+    // The code is single-use: if a first try verified it and then updateUser
+    // failed (weak or same password, offline), the session it made is still
+    // here, so a retry goes straight to updateUser instead of "Token has expired".
+    const { data: { session } } = await supabase.auth.getSession();
+    const already = session?.user.email?.toLowerCase() === email.trim().toLowerCase();
+    if (!already) {
+      const { error: vErr } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: code.trim(),
+        type: 'recovery',
+      });
+      if (vErr) throw vErr;
+    }
     const { error: uErr } = await supabase.auth.updateUser({ password: newPassword });
     if (uErr) throw uErr;
   },

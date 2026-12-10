@@ -10,6 +10,11 @@ import { isIncomingFileUrl, setIncomingEpub } from '@/lib/reader/incomingFile';
 // Throwing here can crash the app at launch, so nothing may escape.
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
   try {
+    // Google's OAuth redirect (quire://auth-callback?code=…). openAuthSessionAsync
+    // reads it itself; on Android the router sees it too and would push
+    // +not-found over the sign-in screen. Stay put. On a cold start the attempt
+    // that opened the browser is gone, so boot normally and let them tap again.
+    if (path.includes('auth-callback')) return initial ? '/' : null;
     if (isIncomingFileUrl(path)) {
       setIncomingEpub(path);
       return initial ? '/' : null;

@@ -1,4 +1,5 @@
 import { File, Paths } from 'expo-file-system';
+import { headBytes } from './ebooks';
 
 // The free classics shelf: public-domain books from Project Gutenberg, which
 // serves EPUBs directly and runs an official OPDS catalogue for reading apps.
@@ -63,7 +64,7 @@ export async function downloadClassic(id: number): Promise<File> {
       const file = await File.downloadFileAsync(url, dest);
       // An error page arrives as a small HTML file with a 200 from the redirect
       // chain, so check it is really a zip (EPUBs start with "PK").
-      const head = file.bytesSync().subarray(0, 2);
+      const head = headBytes(file, 2); // not the whole 10–30 MB file
       if (head[0] === 0x50 && head[1] === 0x4b) return file;
       file.delete();
     } catch (e) {

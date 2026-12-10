@@ -200,7 +200,7 @@ export default function JarScreen() {
           </PressBlock>
 
           <Text style={styles.foot}>
-            {full ? 'Open a pouch on either shelf.' : 'Pouches are opened on the shelves.'}
+            {full ? 'Open a pouch on any shelf.' : 'Pouches are opened on the shelves.'}
           </Text>
         </Animated.View>
       </ScrollView>

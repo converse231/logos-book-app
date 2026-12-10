@@ -78,7 +78,10 @@ export default function FreeBooks() {
       .finally(() => setLoadingMore(false));
   }, [next, loadingMore, books]);
 
+  const opening = useRef(0); // a double tap pushed two import sheets (two downloads)
   const open = (b: FreeBook) => {
+    if (Date.now() - opening.current < 1000) return;
+    opening.current = Date.now();
     Haptics.selectionAsync();
     router.push(
       `/(modals)/import-epub?classic=${b.id}&title=${encodeURIComponent(b.title)}&author=${encodeURIComponent(b.author ?? '')}` as Href,

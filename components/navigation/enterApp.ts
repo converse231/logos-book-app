@@ -22,7 +22,13 @@ import { useRouter, type Href } from 'expo-router';
 export function useEnterApp() {
   const router = useRouter();
   return () => {
-    if (router.canDismiss()) router.dismissAll();
+    if (router.canDismiss()) {
+      // Twice: after forgot-password the (auth) stack is [sign-in, forgot], and
+      // one POP_TO_TOP only unwinds that inner stack, leaving onboarding under
+      // Home. The second one (queued, so it sees the new state) pops the root.
+      router.dismissAll();
+      router.dismissAll();
+    }
     // '/' (the boot redirect), not '/(tabs)/home': it sends a fully onboarded
     // reader to Home, and an account whose sign-up never finished (no profile)
     // back into the funnel instead of into an empty app. Same door Apple and

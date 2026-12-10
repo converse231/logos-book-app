@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, usePreventRemove, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { useTheme } from '@/theme/ThemeContext';
 import { BORDER_WIDTH, FONTS, INK, PALETTE, RADIUS } from '@/theme/tokens';
 import { CENTER_COLUMN, useTabBarSpace } from '@/theme/layout';
 import { useApi } from '@/services/ApiContext';
+import { ErrorState } from '@/components/shared/ErrorState';
 import type { UserProfile } from '@/services/types';
 import { ScreenBackground } from '@/components/shared/ScreenBackground';
 import { ScreenHeader } from '@/components/shared/ScreenHeader';
@@ -36,19 +37,31 @@ export default function EditProfile() {
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reload, setReload] = useState(0);
+  const filled = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
       let alive = true;
+      setLoadFailed(false);
       api.getProfile().then((p) => {
         if (!alive) return;
+        // Fill the fields once. Refilling on every focus overwrote whatever the
+        // reader had typed before switching tabs (usePreventRemove can't see that).
+        if (!filled.current) {
+          filled.current = true;
+          setDisplayName(p.displayName ?? '');
+          setUsername(p.username ?? '');
+          setBio(p.bio ?? '');
+        }
         setProfile(p);
-        setDisplayName(p.displayName ?? '');
-        setUsername(p.username ?? '');
-        setBio(p.bio ?? '');
-      }).catch(() => {});
+      }).catch((e) => {
+        console.warn('[edit-profile] not loaded', e);
+        if (alive) setLoadFailed(true);
+      });
       return () => { alive = false; };
-    }, [api])
+    }, [api, reload])
   );
 
   const dirty = !!profile && (
@@ -86,11 +99,9 @@ export default function EditProfile() {
   const changeAvatar = async () => {
     if (uploadingAvatar) return;
     Haptics.selectionAsync();
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Photo access needed', 'Enable photo access in Settings to choose a picture.');
-      return;
-    }
+    // No permission request: the system photo picker needs none, and asking for
+    // library access first prompted on Android 12 and below, where a "Don't
+    // allow" blocked photo changes for good (onboarding dropped it for the same reason).
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.5, base64: true,
     });
@@ -116,6 +127,17 @@ export default function EditProfile() {
       { text: 'Discard', style: 'destructive', onPress: () => { setLeaving(true); repeat(); } },
     ]);
   });
+
+  if (loadFailed && !profile) {
+    // Offline: a blank form whose Save never enables looked broken.
+    return (
+      <ScreenBackground>
+        <View style={[styles.flex, { paddingTop: insets.top + 6 }]}>
+          <ErrorState onRetry={() => setReload((n) => n + 1)} message="We couldn't load your profile. Check your connection and try again." />
+        </View>
+      </ScreenBackground>
+    );
+  }
 
   return (
     <ScreenBackground>

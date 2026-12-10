@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   interpolate,
+  useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -30,6 +31,19 @@ interface WheelPickerProps {
 export function WheelPicker({ values, selectedIndex, onChange }: WheelPickerProps) {
   const t = useTheme();
   const scrollY = useSharedValue(selectedIndex * ITEM_HEIGHT);
+  const listRef = useAnimatedRef<Animated.FlatList<number>>();
+
+  // Screen readers can't fling a wheel: expose it as one adjustable control
+  // whose swipe up/down steps a year and moves the wheel to match.
+  const step = useCallback(
+    (by: number) => {
+      const next = Math.max(0, Math.min(values.length - 1, selectedIndex + by));
+      if (next === selectedIndex) return;
+      onChange(next);
+      listRef.current?.scrollToOffset({ offset: next * ITEM_HEIGHT, animated: false });
+    },
+    [listRef, onChange, selectedIndex, values.length]
+  );
 
   const scrollHandler = useAnimatedScrollHandler((e) => {
     scrollY.value = e.contentOffset.y;
@@ -48,13 +62,22 @@ export function WheelPicker({ values, selectedIndex, onChange }: WheelPickerProp
   );
 
   return (
-    <View style={styles.wrap}>
+    <View
+      style={styles.wrap}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Birth year"
+      accessibilityValue={{ text: String(values[selectedIndex]) }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+    >
       {/* centre highlight band — sits behind the numbers, vertically centred */}
       <View pointerEvents="none" style={styles.bandOverlay}>
         <View style={[styles.band, { borderColor: t.border, backgroundColor: t.bgSec }]} />
       </View>
 
       <Animated.FlatList
+        ref={listRef}
         data={values}
         keyExtractor={(v) => String(v)}
         getItemLayout={(_, index) => ({

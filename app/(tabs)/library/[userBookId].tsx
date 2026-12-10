@@ -35,7 +35,7 @@ import { PageCountEditor } from '@/components/library/PageCountEditor';
 import { Card } from '@/components/shared/Card';
 import { SectionHeader } from '@/components/shared/SectionHeader';
 import { GetThisBook } from '@/components/library/GetThisBook';
-import { NotAnEpubError, getEbook, importEbook } from '@/lib/reader/ebooks';
+import { FileTooLargeError, MAX_BOOK_MB, NotAnEpubError, getEbook, importEbook } from '@/lib/reader/ebooks';
 import { Reveal } from '@/components/shared/Reveal';
 import { extremeRatingPrompt } from '@/lib/ratingPrompt';
 import { formatStars, ratingLabel } from '@/lib/ratingLabels';
@@ -96,7 +96,7 @@ export default function BookDetail() {
       let alive = true;
       setError(false);
       // An imported EPUB lives on this phone only (lib/reader/ebooks).
-      getEbook(userBookId).then((e) => alive && setHasEbook(!!e)).catch(() => {});
+      getEbook(userBookId).then((e) => alive && setHasEbook(!!e)).catch((e) => console.warn('[book] ebook check failed', e));
       api.getUserBook(userBookId)
         .then((b) => {
           if (!alive) return;
@@ -116,7 +116,7 @@ export default function BookDetail() {
   // The signed-in user's id — used to find their own review (rating + body).
   useEffect(() => {
     let alive = true;
-    api.getProfile().then((p) => alive && setUserId(p.id)).catch(() => {});
+    api.getProfile().then((p) => alive && setUserId(p.id)).catch((e) => console.warn('[book] profile not loaded; rating waits for it', e));
     return () => {
       alive = false;
     };
@@ -157,6 +157,9 @@ export default function BookDetail() {
     try {
       const updated = await api.updateBookStatus(ub.id, next);
       setUb(updated);
+    } catch (e) {
+      console.warn('[book] status not saved', e);
+      Alert.alert('Couldn’t move this book', 'Check your connection and try again.');
     } finally {
       setSavingStatus(null);
     }
@@ -170,6 +173,9 @@ export default function BookDetail() {
     try {
       const updated = await api.updateBookStatus(ub.id, 'finished', iso);
       setUb(updated);
+    } catch (e) {
+      console.warn('[book] status not saved', e);
+      Alert.alert('Couldn’t move this book', 'Check your connection and try again.');
     } finally {
       setSavingStatus(null);
     }
@@ -209,23 +215,30 @@ export default function BookDetail() {
 
   // Read in the app, or import the EPUB first (system file picker → a copy on
   // this phone). Opens the reader straight after a successful import.
+  const importing = useRef(false); // a double tap opened the file picker twice
   const openReader = async () => {
     if (hasEbook) {
       router.push(`/reader/${ub.id}` as Href);
       return;
     }
+    if (importing.current) return;
+    importing.current = true;
     try {
       const e = await importEbook(ub.id);
       if (!e) return; // cancelled
       setHasEbook(true);
       router.push(`/reader/${ub.id}` as Href);
     } catch (err) {
-      if (err instanceof NotAnEpubError) {
+      if (err instanceof FileTooLargeError) {
+        Alert.alert('That file is too big to open', `Quire opens books up to ${MAX_BOOK_MB} MB on this phone.`);
+      } else if (err instanceof NotAnEpubError) {
         Alert.alert('Quire can’t open that file', 'Pick a DRM-free EPUB or a PDF.');
       } else {
         console.warn('[book] EPUB import failed', err);
         Alert.alert('Couldn’t import that file', 'Please try again.');
       }
+    } finally {
+      importing.current = false;
     }
   };
   const writeReview = () =>
@@ -288,7 +301,9 @@ export default function BookDetail() {
   // Quick star-only rating, separate from a written review. Preserves any words
   // the reader already posted (and the spoiler flag) so a star-tap never wipes them.
   const rateBook = async (next: number) => {
-    if (savingRating) return;
+    // Until the reader's id is known their own review can't be found, and the
+    // upsert would write body: null over the words they posted.
+    if (savingRating || !userId) return;
     setSavingRating(true);
     try {
       const updated = await api.writeReview(book.id, next, myReview?.body ?? undefined, myReview?.containsSpoilers ?? false);

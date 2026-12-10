@@ -1,10 +1,8 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { File } from 'expo-file-system';
 import { READER_HTML } from '@/lib/reader/readerHtml';
-// 1.7 MB (pdf.js + its worker), so EPUBs keep their small page.
-import { READER_PDF_HTML } from '@/lib/reader/readerPdfHtml';
 import { isPdfFile } from '@/lib/reader/ebooks';
 
 // The reading engine: foliate-js running in a WebView (lib/reader/readerHtml.ts,
@@ -90,6 +88,9 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
   // WebView<P> types its props as `WebViewProps & P` with P = undefined, which
   // TypeScript 6 reduces to never. An explicit empty P keeps the real prop types.
   const web = useRef<WebView<object>>(null);
+  // Bumped when Android kills the renderer: that WebView can never draw again,
+  // so a new one is mounted; its 'ready' re-sends the book at lastCfi.
+  const [generation, setGeneration] = useState(0);
   // Where to reopen if iOS kills the web content process (memory pressure).
   const lastCfi = useRef<string | null>(initialCfi);
   const styleRef = useRef(style);
@@ -166,8 +167,14 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
 
   return (
     <WebView<object>
+      key={generation}
       ref={web}
-      source={{ html: isPdfFile(fileUri) ? READER_PDF_HTML : READER_HTML, baseUrl: BASE_URL }}
+      source={{
+        // 2.2 MB (pdf.js + worker + decoders): loaded only for PDFs, so an EPUB
+        // never pays for it.
+        html: isPdfFile(fileUri) ? require('@/lib/reader/readerPdfHtml').READER_PDF_HTML : READER_HTML,
+        baseUrl: BASE_URL,
+      }}
       originWhitelist={['*']}
       onMessage={onMessage}
       // Only the page itself and the book's own blob: frames. External links do
@@ -180,6 +187,13 @@ export const EpubView = forwardRef<EpubViewHandle, Props>(function EpubView(
       showsHorizontalScrollIndicator={false}
       showsVerticalScrollIndicator={false}
       onContentProcessDidTerminate={() => web.current?.reload()}
+      onRenderProcessGone={() => {
+        console.warn('[reader] Android renderer gone, remounting');
+        setGeneration((g) => g + 1);
+      }}
+      // The reader has its own type size; Android's system font scale on top of
+      // it would also shift a PDF's text layer off its canvas (highlights drift).
+      textZoom={100}
       webviewDebuggingEnabled={__DEV__}
       style={[styles.web, { backgroundColor: style.bg }]}
       containerStyle={{ backgroundColor: style.bg }}

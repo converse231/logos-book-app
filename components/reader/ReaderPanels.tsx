@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,6 +41,9 @@ export function SelectionBar({
   onCopy: () => void;
   copied: boolean;
 }) {
+  // ~371dp with labels: on 360dp Android phones Note/Quote drop to icons (their
+  // accessibility labels already say what they do).
+  const compact = useWindowDimensions().width < 390;
   return (
     <View style={[styles.bar, { bottom, backgroundColor: theme.chrome, borderColor: theme.fg + '33' }]}>
       {(Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]).map((c) => (
@@ -54,8 +57,8 @@ export function SelectionBar({
         />
       ))}
       <View style={[styles.divider, { backgroundColor: theme.fg + '22' }]} />
-      <BarButton icon="create-outline" label="Note" onPress={onNote} theme={theme} a11y="Highlight and add a note" />
-      <BarButton icon="chatbox-ellipses-outline" label="Quote" onPress={onQuote} theme={theme} a11y="Share as a quote card" />
+      <BarButton icon="create-outline" label={compact ? '' : 'Note'} onPress={onNote} theme={theme} a11y="Highlight and add a note" />
+      <BarButton icon="chatbox-ellipses-outline" label={compact ? '' : 'Quote'} onPress={onQuote} theme={theme} a11y="Share as a quote card" />
       {/* Icon only, so the bar fits a 375pt phone; it says "Copied" when it worked. */}
       <BarButton icon={copied ? 'checkmark' : 'copy-outline'} label={copied ? 'Copied' : ''} onPress={onCopy} theme={theme} a11y="Copy the selected text" />
     </View>
@@ -74,7 +77,7 @@ function BarButton({ icon, label, onPress, theme, a11y }: {
       style={({ pressed }) => [styles.barBtn, pressed && { opacity: 0.6 }]}
     >
       <Ionicons name={icon} size={18} color={theme.fg} />
-      {label ? <Text style={[styles.barBtnText, { color: theme.fg }]}>{label}</Text> : null}
+      {label ? <Text style={[styles.barBtnText, { color: theme.fg }]} maxFontSizeMultiplier={1.2}>{label}</Text> : null}
     </Pressable>
   );
 }

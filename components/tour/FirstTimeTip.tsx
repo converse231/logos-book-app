@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
@@ -51,14 +51,15 @@ export function FirstTimeTip({ id, delay = 600 }: { id: Exclude<TipId, 'reader'>
         >
           <Q expression={tip.q} size={104} animated={false} decorative />
           <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{tip.title}</Text>
-          <View style={styles.points}>
+          {/* Scrolls at large text sizes instead of pushing the title off-screen. */}
+          <ScrollView style={styles.pointsScroll} contentContainerStyle={styles.points} bounces={false}>
             {tip.points.map((p) => (
               <View key={p} style={styles.point}>
                 <View style={[styles.dot, { backgroundColor: t.accent }]} />
                 <Text style={[styles.pointText, { color: t.textSec }]}>{p}</Text>
               </View>
             ))}
-          </View>
+          </ScrollView>
           <PressBlock
             emphasis="primary"
             onPress={done}
@@ -78,12 +79,17 @@ export function FirstTimeTip({ id, delay = 600 }: { id: Exclude<TipId, 'reader'>
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
-    alignItems: 'center',
-    borderTopWidth: BORDER_WIDTH_THICK, borderRadius: RADIUS.xl,
+    alignItems: 'center', maxHeight: '92%',
+    // Uniform border + top-only radii, as SheetScaffold explains: a top-only
+    // border with a radius draws a thick cap, and the bottom corners sat rounded
+    // at the screen edge.
+    borderWidth: BORDER_WIDTH_THICK, borderTopLeftRadius: RADIUS.xl, borderTopRightRadius: RADIUS.xl,
+    marginBottom: -BORDER_WIDTH_THICK, // the bottom rule sits off-screen
     paddingHorizontal: 22, paddingTop: 14,
   },
   title: { fontFamily: FONTS.serifBold, fontSize: 23, textAlign: 'center', marginTop: 4, ...NO_FONT_PAD },
-  points: { alignSelf: 'stretch', gap: 10, marginTop: 14, marginBottom: 20 },
+  pointsScroll: { alignSelf: 'stretch', flexGrow: 0, flexShrink: 1, marginTop: 14, marginBottom: 20 },
+  points: { gap: 10 },
   point: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   dot: { width: 6, height: 6, borderRadius: 3, marginTop: 8 },
   pointText: { flex: 1, fontFamily: FONTS.uiRegular, fontSize: 14.5, lineHeight: 21 },

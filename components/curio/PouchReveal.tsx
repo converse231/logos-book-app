@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -316,6 +316,18 @@ export function PouchReveal({
     if (!ok) return;
     showFinal();
   };
+
+  // Android back: the pouch is already paid for, so back lands the reveal
+  // instead of closing the collection mid-spin; once it has landed, it closes.
+  const backAction = useRef(() => {});
+  backAction.current = settled ? onDone : skip;
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      backAction.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
 
   // A tick per silhouette, throttled so the full-speed spin is a purr rather than
   // a buzz. Silent until the reel is visible and after the reveal.

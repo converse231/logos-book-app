@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 // ─────────────────────────────────────────────────────────────────────────────
 // Push-notification client helper (B5 / blueprint §16).
 //
@@ -84,15 +85,32 @@ export async function registerForPushNotifications(
   }
 }
 
-/** True when the reader has said no to notifications at the OS level, so the
- *  in-app switch alone can't deliver anything. Settings shows a way to fix it.
- *  "undetermined" is not blocked: turning the switch on is what asks. */
-export async function notificationsBlocked(): Promise<boolean> {
-  if (!Device.isDevice) return false;
+/** The OS permission as it stands ('unavailable' in Expo Go / simulators). */
+export async function notificationStatus(): Promise<'granted' | 'denied' | 'undetermined' | 'unavailable'> {
+  if (!Device.isDevice || isExpoGo || isFreeSigned) return 'unavailable';
   try {
-    return (await Notifications.getPermissionsAsync()).status === 'denied';
+    return (await Notifications.getPermissionsAsync()).status as 'granted' | 'denied' | 'undetermined';
   } catch (e) {
     console.warn('[notifications] permission check failed', e);
-    return false;
+    return 'unavailable';
   }
 }
+
+const ASKED_KEY = 'quire.pushAsked.v1';
+/**
+ * The system prompt, once, after the reader's first finished session: launch
+ * registers silently (prompt: false) and Settings' switch defaults to on, so
+ * without this an Android 13+ reader was never asked and no push ever arrived.
+ * Once per install; after that Settings is the way in.
+ */
+export async function askForPushOnce(api: QuireApi): Promise<void> {
+  try {
+    if ((await notificationStatus()) !== 'undetermined') return;
+    if (await AsyncStorage.getItem(ASKED_KEY)) return;
+    await AsyncStorage.setItem(ASKED_KEY, '1');
+    await registerForPushNotifications(api);
+  } catch (e) {
+    console.warn('[notifications] ask failed', e);
+  }
+}
+

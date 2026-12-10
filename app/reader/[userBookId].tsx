@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { AccessibilityInfo, ActivityIndicator, Alert, AppState, BackHandler, Platform, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
@@ -12,7 +13,7 @@ import { DURATION, EASE } from '@/theme/motion';
 import { useApi } from '@/services/ApiContext';
 import type { Annotation, HighlightColor, UserBook } from '@/services/types';
 import { useSessionStore } from '@/stores/sessionStore';
-import { sendOrQueue } from '@/lib/sessionQueue';
+import { enqueueSession, sendOrQueue } from '@/lib/sessionQueue';
 import { track } from '@/lib/analytics';
 import { startReadingActivity, endReadingActivity } from '@/lib/liveActivity';
 import { EpubView, type EpubViewHandle, type ReaderLocation, type TocEntry } from '@/components/reader/EpubView';
@@ -62,6 +63,9 @@ export default function Reader() {
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
   const view = useRef<EpubViewHandle>(null);
+  // A page can take longer than the screen timeout (often 30 s on Android), and
+  // the screen going off also stopped the tracked clock.
+  useKeepAwake();
 
   const [ebook, setEbook] = useState<LocalEbook | null | undefined>(undefined);
   const [ub, setUb] = useState<UserBook | null | undefined>(undefined);
@@ -90,6 +94,7 @@ export default function Reader() {
   const lastLoc = useRef<ReaderLocation | null>(null);
   const read = useRef<ReadState | null>(null);
   const finishing = useRef(false);
+  const leaving = useRef(false); // router.back() once, however many taps
   const snapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -181,7 +186,25 @@ export default function Reader() {
     api.saveReadingPosition(userBookId, pos.cfi, pos.fraction).catch((e) => console.warn('[reader] position not synced', e));
   }, [api, userBookId]);
 
+  // The pending 800 ms local save, run now (closing, backgrounding): cancelling
+  // it reopened the book a page back.
+  const flushLocal = useCallback(() => {
+    if (!localTimer.current) return;
+    clearTimeout(localTimer.current);
+    localTimer.current = null;
+    const l = lastLoc.current;
+    if (l) saveEbookPosition(userBookId, l.cfi, l.fraction);
+  }, [userBookId]);
+
   const firstCfi = useRef<string | null>(null);
+  // With TalkBack/VoiceOver the chrome holds the page-turn buttons, so turning a
+  // page must not hide them.
+  const screenReader = useRef(false);
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then((on) => { screenReader.current = on; });
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', (on) => { screenReader.current = on; });
+    return () => sub.remove();
+  }, []);
   const onRelocate = useCallback((l: ReaderLocation) => {
     setLoc(l);
     setBookmarkHere(l.bookmark ?? null);
@@ -193,7 +216,7 @@ export default function Reader() {
     if (firstCfi.current == null) firstCfi.current = l.cfi;
     // The controls start visible so a first-time reader can find them, and step
     // aside on the first real page turn.
-    else if (l.cfi !== firstCfi.current) setChrome(false);
+    else if (l.cfi !== firstCfi.current && !screenReader.current) setChrome(false);
     if (localTimer.current) clearTimeout(localTimer.current);
     localTimer.current = setTimeout(() => saveEbookPosition(userBookId, l.cfi, l.fraction), 800);
     pendingServer.current = { cfi: l.cfi, fraction: l.fraction };
@@ -228,18 +251,19 @@ export default function Reader() {
         if (read.current) read.current = pauseRead(read.current, Date.now());
         // The moment iOS may kill the app: the snapshot has to be current now.
         snapshotNow();
+        flushLocal();
         flushServer();
       }
     });
     return () => sub.remove();
-  }, [flushServer, snapshotNow]);
+  }, [flushServer, snapshotNow, flushLocal]);
 
   useEffect(() => () => {
-    if (localTimer.current) clearTimeout(localTimer.current);
+    flushLocal();
     if (snapTimer.current) clearTimeout(snapTimer.current);
     flushServer();
     endReadingActivity();
-  }, [flushServer]);
+  }, [flushServer, flushLocal]);
 
   /**
    * Sends the session if there is one worth sending. True when it navigated away.
@@ -260,18 +284,25 @@ export default function Reader() {
     const pageLength = readerBook.pageLength;
     const end = Date.now();
     let sum = summarize(s, end, pageLength, ub.currentPage);
-    // The snapshot is spent either way: a session goes in (or to the offline
-    // queue), or there was nothing worth saving.
-    await clearReadSnapshot();
-    if (!sum.qualifies) return false; // under a minute: not a session
+    if (!sum.qualifies) {
+      await clearReadSnapshot(); // under a minute: not a session
+      return false;
+    }
     if (markFinished && pageLength && sum.endPage < pageLength) {
       const shift = pageLength - sum.endPage;
       sum = { ...sum, startPage: sum.startPage + shift, endPage: pageLength };
     }
 
+    // Queue it BEFORE dropping the snapshot and before the network: a send that
+    // stalls and is swiped away must not lose the read. The queued copy is
+    // harmless once the send succeeds (complete_session dedupes on client_uuid).
+    const session = readerSession(readerBook, sum, end);
+    await enqueueSession(session);
+    await clearReadSnapshot();
+
     setSaving(true);
     try {
-      const result = await sendOrQueue(api, readerSession(readerBook, sum, end));
+      const result = await sendOrQueue(api, session);
       if (result) {
         if (markFinished) await finishBook(api, ub.id, null, null);
         track('session_completed', {
@@ -313,6 +344,8 @@ export default function Reader() {
   };
 
   const leave = async (markFinished: boolean) => {
+    if (leaving.current) return;
+    leaving.current = true;
     if (await finish(markFinished)) return;
     // No session to carry it (untracked, or under a minute): mark it directly,
     // with progress at the last page.
@@ -339,19 +372,37 @@ export default function Reader() {
     leave(false);
   };
 
-  // Android's back button closes the book the same way (and saves the read).
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      close();
-      return true;
-    });
-    return () => sub.remove();
-  });
+  // Android's back button: put away whatever is open first, else close the book
+  // the same way (and save the read). Only while the reader is FOCUSED: a modal
+  // over it (the quote composer) must get its own back, or back ended the read
+  // and popped the modal instead, leaving the reader unable to close.
+  const onBack = useRef(() => {});
+  onBack.current = () => {
+    if (selection) {
+      view.current?.clearSelection();
+      setSelection(null);
+    } else if (panel !== 'none') setPanel('none');
+    else if (guide) {
+      setGuide(false);
+      markTipSeen('reader');
+    } else close();
+  };
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        onBack.current();
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
 
   const onError = useCallback((code: string) => {
     if (code === 'drm') setFailure('drm');
-    else if (code === 'open' || code === 'read') setFailure('open');
-  }, []);
+    // A runtime error before the book opened means it never will: say so
+    // instead of leaving "Opening…" up forever.
+    else if (code === 'open' || code === 'read' || (code === 'runtime' && !opened)) setFailure('open');
+  }, [opened]);
 
   // ── Bookmarks + highlights ────────────────────────────────────────────────
   useEffect(() => {
@@ -374,11 +425,21 @@ export default function Reader() {
 
   // Shown at once, saved in the background, taken back if the save fails. A note
   // (from the selection bar's Note) is written once the highlight has an id.
-  const addAnnotation = (draft: Omit<Annotation, 'id' | 'createdAt' | 'note'>, failTitle: string, note: string | null = null) => {
-    const temp: Annotation = { ...draft, note, id: `tmp-${Date.now()}`, createdAt: new Date().toISOString() };
+  // What happened to a not-yet-saved annotation while its insert was in flight:
+  // removed (delete the row once it exists) or given a new note (send that one).
+  const tmpChanges = useRef(new Map<string, { removed?: boolean; note?: string | null }>());
+  const addAnnotation = (draft: Omit<Annotation, 'id' | 'createdAt' | 'note'>, failTitle: string, firstNote: string | null = null) => {
+    const temp: Annotation = { ...draft, note: firstNote, id: `tmp-${Date.now()}`, createdAt: new Date().toISOString() };
     setAnnotations((list) => [...list, temp]);
     api.addAnnotation(draft)
       .then(async (saved) => {
+        const change = tmpChanges.current.get(temp.id);
+        tmpChanges.current.delete(temp.id);
+        if (change?.removed) {
+          api.deleteAnnotation(saved.id).catch((e) => console.warn('[reader] removed annotation still saved', e));
+          return;
+        }
+        const note = change && 'note' in change ? change.note ?? null : firstNote;
         setAnnotations((list) => list.map((a) => (a.id === temp.id ? { ...saved, note } : a)));
         if (!note) return;
         try {
@@ -398,7 +459,10 @@ export default function Reader() {
 
   const removeAnnotation = (a: Annotation) => {
     setAnnotations((list) => list.filter((x) => x.id !== a.id));
-    if (a.id.startsWith('tmp-')) return;
+    if (a.id.startsWith('tmp-')) {
+      tmpChanges.current.set(a.id, { ...tmpChanges.current.get(a.id), removed: true });
+      return;
+    }
     api.deleteAnnotation(a.id).catch((e) => {
       console.warn('[reader] annotation not removed', e);
       setAnnotations((list) => [...list, a]);
@@ -462,7 +526,11 @@ export default function Reader() {
     const a = target.annotation;
     if ((a.note ?? null) === note) return;
     setAnnotations((list) => list.map((x) => (x.id === a.id ? { ...x, note } : x)));
-    if (a.id.startsWith('tmp-')) return; // written once the highlight is saved
+    if (a.id.startsWith('tmp-')) {
+      // written once the highlight is saved
+      tmpChanges.current.set(a.id, { ...tmpChanges.current.get(a.id), note });
+      return;
+    }
     api.setAnnotationNote(a.id, note).catch((e) => {
       console.warn('[reader] note not saved', e);
       setAnnotations((list) => list.map((x) => (x.id === a.id ? { ...x, note: a.note } : x)));
@@ -502,13 +570,22 @@ export default function Reader() {
     const h = annotations.find((a) => a.kind === 'highlight' && a.cfi === cfi);
     if (!h) return;
     const snippet = (h.text ?? '').length > 140 ? `${(h.text ?? '').slice(0, 140)}…` : h.text ?? '';
-    Alert.alert('Highlight', h.note ? `${snippet}\n\nYour note: ${h.note}` : snippet, [
-      { text: h.note ? 'Edit note' : 'Add a note', onPress: () => setNoteFor({ kind: 'highlight', annotation: h }) },
-      { text: 'Share as a quote', onPress: () => shareQuote(h.text ?? '') },
-      { text: 'Copy', onPress: () => copyText(h.text ?? '') },
-      { text: 'Remove highlight', style: 'destructive', onPress: () => removeAnnotation(h) },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    const note = { text: h.note ? 'Edit note' : 'Add a note', onPress: () => setNoteFor({ kind: 'highlight', annotation: h }) };
+    const share = { text: 'Share as a quote', onPress: () => shareQuote(h.text ?? '') };
+    const copy = { text: 'Copy', onPress: () => copyText(h.text ?? '') };
+    const remove = { text: 'Remove highlight', style: 'destructive' as const, onPress: () => removeAnnotation(h) };
+    const body = h.note ? `${snippet}\n\nYour note: ${h.note}` : snippet;
+    if (Platform.OS === 'android') {
+      // Android's dialog keeps only three buttons and drops the rest silently
+      // (Remove used to vanish). Back / tapping outside is the cancel.
+      Alert.alert('Highlight', body, [
+        note,
+        { text: 'Share or copy…', onPress: () => Alert.alert('Highlight', undefined, [share, copy], { cancelable: true }) },
+        remove,
+      ], { cancelable: true });
+      return;
+    }
+    Alert.alert('Highlight', body, [note, share, copy, remove, { text: 'Cancel', style: 'cancel' }]);
   };
 
   const removeFile = () => {
@@ -578,6 +655,9 @@ export default function Reader() {
               setIsPdf(m.isPdf);
               setToc(m.toc);
               if (!title && m.title) setTitle(m.title);
+              // Reopened after the web process was restarted: the read and the
+              // answer to "Track this read?" carry on as they were.
+              if (opened) return;
               // Untracked when the book can't be found on the server (offline).
               if (!ub) setTracking('off');
               else if (p.autoTrack) startTracking();

@@ -30,6 +30,9 @@ export interface OnboardingState {
   /** The book step was answered (picked OR skipped). Separate from firstBook so
    *  resume can tell "skipped" from "never reached", like goalSet. */
   bookStepDone: boolean;
+  /** Under 13 at the age gate. Persisted so back, "Get started" or a relaunch
+   *  lands on the block again instead of a fresh wheel (COPPA). */
+  under13: boolean;
   /** Picked photo, NOT persisted — see partialize. */
   avatar: { uri: string; base64: string } | null;
 
@@ -39,6 +42,7 @@ export interface OnboardingState {
   setUsername: (name: string) => void;
   setFirstBook: (book: BookSearchResult | null) => void;
   setAvatar: (avatar: { uri: string; base64: string } | null) => void;
+  blockUnder13: () => void;
   reset: () => void;
 }
 
@@ -51,10 +55,20 @@ const INITIAL = {
   username: '',
   firstBook: null as BookSearchResult | null,
   bookStepDone: false,
+  under13: false,
   avatar: null as { uri: string; base64: string } | null,
 };
 
 export const MIN_GENRES = 2;
+
+/* ANY REAL NAME (2026-10-15). This was /^[A-Za-z0-9 _'-]{2,24}$/, which refused
+   José, Zoë, Siobhán and every name not written in ASCII - a sign-up blocker
+   with an error that blamed the reader. The server stores them fine (verified
+   against complete_onboarding). Refuse only markup-ish symbols and a bare
+   number, which would read as broken in a greeting. Resume uses it too: the
+   name is saved per keystroke, so "J" + a killed app skipped the name step. */
+const NAME_BAD = /[<>{}[\]\\/|@#$%^*=+~`"]/;
+export const isValidName = (s: string) => s.length >= 2 && s.length <= 24 && !NAME_BAD.test(s) && !/^\d+$/.test(s);
 
 /** The funnel, in order. `app/index.tsx` and the screens both route off this. */
 export const ONBOARDING_STEPS = [
@@ -81,13 +95,14 @@ export const TOTAL_STEPS = ONBOARDING_STEPS.length;
  * funnel is completely untouched.
  */
 export function firstIncompleteStep(
-  s: Pick<OnboardingState, 'birthYear' | 'genres' | 'goalSet' | 'bookStepDone' | 'username'>
+  s: Pick<OnboardingState, 'birthYear' | 'genres' | 'goalSet' | 'bookStepDone' | 'username'> & { under13?: boolean }
 ): number {
+  if (s.under13) return 1; // the age gate, which shows the block
   if (s.birthYear == null) return s.genres.length === 0 && !s.username ? 0 : 1;
   if (s.genres.length < MIN_GENRES) return 2;
   if (!s.goalSet) return 3;
   if (!s.bookStepDone) return 4;
-  if (!s.username.trim()) return 5;
+  if (!isValidName(s.username.trim())) return 5;
   return 6; // everything answered — only the account remains
 }
 
@@ -107,6 +122,7 @@ export const useOnboardingStore = create<OnboardingState>()(
       setUsername: (name) => set({ username: name }),
       setFirstBook: (book) => set({ firstBook: book, bookStepDone: true }),
       setAvatar: (avatar) => set({ avatar }),
+      blockUnder13: () => set({ ...INITIAL, under13: true }),
       reset: () => set(INITIAL),
     }),
     {
@@ -123,6 +139,7 @@ export const useOnboardingStore = create<OnboardingState>()(
         goalBooks: s.goalBooks,
         goalSet: s.goalSet,
         username: s.username,
+        under13: s.under13,
         // A search result is a few hundred bytes of JSON: fine to persist, and it
         // must survive the Google/Apple browser hop like the other answers.
         firstBook: s.firstBook,

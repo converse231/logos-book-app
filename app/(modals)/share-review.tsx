@@ -1,4 +1,5 @@
 import type { HostInstance } from 'react-native';
+import * as Sharing from 'expo-sharing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutChangeEvent,
@@ -67,7 +68,10 @@ export default function ShareReview() {
   const previewW = useMemo(() => {
     if (!area.w || !area.h) return 0;
     const byWidth = area.w - 28;
-    const byHeight = (area.h - 28) / CARD_RATIO;
+    // area.h includes the preview area's own padding (12 + 12) and the card sits
+    // in a box with 10 each side: 28 alone sized it 16px too tall, and the
+    // overflow cut the card's top and bottom edges off.
+    const byHeight = (area.h - 24 - 20 - 4) / CARD_RATIO;
     return Math.max(120, Math.min(byWidth, byHeight, 300));
   }, [area]);
 
@@ -102,9 +106,12 @@ export default function ShareReview() {
     const msg = `${'★'.repeat(Math.round(review.rating))} ${review.bookTitle} — my review on Quire.`;
     try {
       const uri = await capture();
-      await Share.share(Platform.OS === 'ios' ? { url: uri, message: msg } : { message: msg, url: uri });
-    } catch {
-      try { await Share.share({ message: msg }); } catch { /* dismissed */ }
+      // RN's Share drops `url` on Android, so the card went out as text only.
+      if (Platform.OS === 'ios') await Share.share({ url: uri, message: msg });
+      else await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share your review' });
+    } catch (err) {
+      console.warn('[share-review] share failed, sending text', err);
+      try { await Share.share({ message: msg }); } catch (e) { console.warn('[share-review] text share failed', e); }
     }
   };
 

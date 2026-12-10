@@ -68,7 +68,7 @@ export const ReviewShareCanvas = forwardRef<HostInstance, ReviewShareCanvasProps
           <StarRow rating={review.rating} size={withCover ? width * 0.075 : width * 0.095} />
 
           {review.body ? (
-            <Text
+            <Text allowFontScaling={false}
               style={[
                 styles.quote,
                 textShadow,
@@ -85,10 +85,10 @@ export const ReviewShareCanvas = forwardRef<HostInstance, ReviewShareCanvasProps
           ) : null}
 
           <View style={styles.attribution}>
-            <Text style={[styles.reviewer, textShadow, { color: ink.primary, fontSize: width * 0.044 }]} numberOfLines={1}>
+            <Text allowFontScaling={false} style={[styles.reviewer, textShadow, { color: ink.primary, fontSize: width * 0.044 }]} numberOfLines={1}>
               {`— ${review.reviewerName}`}
             </Text>
-            <Text style={[styles.bookMeta, textShadow, { color: ink.secondary, fontSize: width * 0.04 }]} numberOfLines={2}>
+            <Text allowFontScaling={false} style={[styles.bookMeta, textShadow, { color: ink.secondary, fontSize: width * 0.04 }]} numberOfLines={2}>
               {review.bookTitle}
               {review.author ? ` · ${review.author}` : ''}
             </Text>
