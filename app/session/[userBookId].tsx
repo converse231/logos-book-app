@@ -320,20 +320,32 @@ export default function SessionTracker() {
 
   // A running session has no close button (Stop is the way out), so Android's
   // back would drop the reader on Home with no sign the clock is still going.
-  useEffect(() => {
-    if (phase !== 'running') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      Alert.alert('Still reading?', 'Your timer is running. Stop it to save this session.', [
-        { text: 'Keep reading', style: 'cancel' },
-        { text: 'Leave, keep timing', onPress: () => router.back() },
-      ]);
-      return true;
-    });
-    return () => sub.remove();
-  }, [phase, router]);
+  // Focus-scoped: the tracker stays mounted under review and session-complete,
+  // and an always-on handler hijacked their back button.
+  const leaving = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (phase !== 'running') return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        Alert.alert('Still reading?', 'Your timer is running. Stop it to save this session.', [
+          { text: 'Keep reading', style: 'cancel' },
+          {
+            text: 'Leave, keep timing',
+            onPress: () => {
+              leaving.current = true; // the lock-screen timer keeps going
+              router.back();
+            },
+          },
+        ]);
+        return true;
+      });
+      return () => sub.remove();
+    }, [phase, router])
+  );
 
-  // Safety net: clear any live activity if the tracker unmounts (idempotent).
-  useEffect(() => () => { endReadingActivity(); }, []);
+  // Safety net: clear any live activity if the tracker unmounts (idempotent),
+  // unless the reader left on purpose with the clock still running.
+  useEffect(() => () => { if (!leaving.current) endReadingActivity(); }, []);
 
   const detailsStyle = useAnimatedStyle(() => ({ opacity: detailsOpacity.value }));
 

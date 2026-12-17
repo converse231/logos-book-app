@@ -10,7 +10,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { QExpression } from '@/components/shared/Q';
 
-export type TipId = 'reader' | 'import' | 'free-books' | 'collection' | 'jar' | 'share-card' | 'whats-new-1-1';
+export type TipId = 'reader' | 'import' | 'free-books' | 'collection' | 'jar' | 'share-card' | 'whats-new-1-1' | 'shelf';
 
 export interface Tip {
   q: QExpression;
@@ -22,6 +22,11 @@ export interface Tip {
 export const TIPS: Record<Exclude<TipId, 'reader'>, Tip> = {
   // Shown once on Home to readers who had the app before 1.1 (onboarding marks it
   // seen, so a new reader is not told what is "new"). Next release: a new id.
+  shelf: { q: 'proud', title: 'Your shelf', points: [
+    'Every book you own stands here. Hold one and drag it to a new spot; the others make room.',
+    'Tap a book to show its cover, lean it, stack it or change its height.',
+    'Curios stand anywhere. Hold one to move it, and it drops onto the shelf below. Pinch to resize it.',
+    'Photograph a spine to replace the drawn one. Half of a collection unlocks its own wood.' ] },
   'whats-new-1-1': {
     q: 'proud',
     title: 'New in Quire',

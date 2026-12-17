@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BackHandler, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   FadeIn,
@@ -89,6 +89,22 @@ export default function SessionComplete() {
     const id = setTimeout(() => askForPushOnce(api), 2500);
     return () => clearTimeout(id);
   }, [api]);
+
+  // Android back = Continue. Popping would land on the finished tracker that
+  // is still mounted underneath, with its clock running: saving from there
+  // recorded the same read twice. Focus-scoped so level-up/badge screens on
+  // top keep their own back.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        clearResult();
+        endSession();
+        router.dismissTo('/(tabs)/home' as Href);
+        return true;
+      });
+      return () => sub.remove();
+    }, [clearResult, endSession, router])
+  );
 
   // Entrance: one spring, no loop.
   const pop = useSharedValue(reduce ? 1 : HERO_FROM);

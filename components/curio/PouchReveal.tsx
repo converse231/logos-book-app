@@ -320,7 +320,7 @@ export function PouchReveal({
   // Android back: the pouch is already paid for, so back lands the reveal
   // instead of closing the collection mid-spin; once it has landed, it closes.
   const backAction = useRef(() => {});
-  backAction.current = settled ? onDone : skip;
+  backAction.current = settled || (result && !result.ok) ? onDone : skip; // a failed open has nothing to land
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       backAction.current();

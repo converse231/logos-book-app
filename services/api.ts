@@ -204,6 +204,13 @@ export interface QuireApi {
   // ── Curios (the collection) ──────────────────────────────────────────────────
   /** Everything the caller has found so far. Owner-scoped; empty until a pouch. */
   getCurios(): Promise<OwnedCurio[]>;
+
+  // ── Bookshelf ────────────────────────────────────────────────────────────────
+  /** The reader's shelf layout (users.shelf), or null before they first touch it.
+   *  Unvalidated: lib/shelf cleanShelf() makes it safe to render. */
+  getShelf(): Promise<unknown | null>;
+  /** Save the layout. Column grant on `shelf` only (20261215000000_shelf). */
+  saveShelf(doc: object): Promise<void>;
   /** Spend fireflies on one pouch from `set`. Atomic and server-rolled — spend,
    *  roll, grant and duplicate-refund all happen in a single transaction, so the
    *  client can neither choose its prize nor overdraw by tapping twice. The set

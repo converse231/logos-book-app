@@ -68,6 +68,9 @@ const READER_KEYS = [
   // An unfinished reader session (lib/reader/readRecovery): the next account on
   // this phone must not be offered someone else's read.
   'quire.readerSession.v1',
+  // The cached shelf layout (lib/shelf/store): synced per account, so the next
+  // account must start from its own, not inherit this one's planks and order.
+  'quire.shelf.v1',
 ];
 
 export async function forgetReaderOnDevice(): Promise<void> {

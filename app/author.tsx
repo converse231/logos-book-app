@@ -127,7 +127,9 @@ export default function Author() {
 
   const browseSubject = (subject: string) => {
     Haptics.selectionAsync();
-    router.push(
+    // dismissTo, never push: /author sits above the tabs, and a push spliced a
+    // second tab app into the root stack (inside a sheet after add-book on iOS).
+    router.dismissTo(
       `/(tabs)/discover/browse?title=${encodeURIComponent(subject)}&q=${encodeURIComponent(`subject:${toSubject(subject)}`)}` as Href
     );
   };

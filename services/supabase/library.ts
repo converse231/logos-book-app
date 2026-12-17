@@ -273,6 +273,20 @@ export const libraryApi: Partial<QuireApi> = {
     if (error) throw error;
   },
 
+  async getShelf() {
+    const uid = await requireUid();
+    const { data, error } = await supabase.from('users').select('shelf').eq('id', uid).single();
+    if (error) throw error;
+    return (data?.shelf as unknown) ?? null;
+  },
+
+  async saveShelf(doc: object) {
+    // Column grant on `shelf` only, size-capped by a check (20261215000000_shelf).
+    const uid = await requireUid();
+    const { error } = await supabase.from('users').update({ shelf: doc }).eq('id', uid);
+    if (error) throw error;
+  },
+
   async saveReadingPosition(userBookId: string, cfi: string, fraction: number) {
     // Owner-scoped by RLS. Bounded by checks in 20261208000000_ebook_position.
     const { error } = await supabase

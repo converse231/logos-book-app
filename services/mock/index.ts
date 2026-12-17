@@ -97,6 +97,7 @@ const MOCK_CURIO_KEYS: Record<CurioSetId, string[]> = {
 };
 const mockCurios: { key: string; count: number; firstFoundAt: string }[] = [];
 let mockFireflyBalance = 128;
+let mockShelf: object | null = null;
 
 /** In-session bookmarks + highlights for the mock reader. */
 const MOCK_ANNOTATIONS: Annotation[] = [];
@@ -539,6 +540,14 @@ export const mockApi: QuireApi = {
   },
 
   // ── Curios ────────────────────────────────────────────────────────────────
+  async getShelf() {
+    return mockShelf;
+  },
+
+  async saveShelf(doc: object) {
+    mockShelf = doc;
+  },
+
   async getCurios() {
     return mockCurios.map((c) => ({ ...c }));
   },

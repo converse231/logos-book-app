@@ -90,6 +90,10 @@ export default function BookDetail() {
   const [hasEbook, setHasEbook] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [savingRating, setSavingRating] = useState(false);
+  // A double tap opened the file picker twice. Declared up here with the other
+  // hooks: below the early returns it ran only once the book had loaded, which
+  // changed the hook count between renders and crashed every book page.
+  const importing = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -215,7 +219,6 @@ export default function BookDetail() {
 
   // Read in the app, or import the EPUB first (system file picker → a copy on
   // this phone). Opens the reader straight after a successful import.
-  const importing = useRef(false); // a double tap opened the file picker twice
   const openReader = async () => {
     if (hasEbook) {
       router.push(`/reader/${ub.id}` as Href);

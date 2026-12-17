@@ -19,7 +19,6 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/theme/ThemeContext';
 import { BORDER_WIDTH, FONTS, NO_FONT_PAD, RADIUS, hardShadow } from '@/theme/tokens';
 import { coverGrid, useTabBarSpace } from '@/theme/layout';
@@ -35,6 +34,7 @@ import { Skeleton } from '@/components/shared/Skeleton';
 import { ErrorState } from '@/components/shared/ErrorState';
 import { BookGridCard } from '@/components/library/BookGridCard';
 import { BookListCard } from '@/components/library/BookListCard';
+import { ViewMenu } from '@/components/library/ViewMenu';
 import { RefreshingOverlay, HIDDEN_SPINNER } from '@/components/shared/RefreshingOverlay';
 import { getBookProgress } from '@/components/library/bookProgress';
 import { useLibraryStore, isLibraryFilterActive } from '@/stores/libraryStore';
@@ -174,12 +174,7 @@ export default function Library() {
           </Text>
         </View>
         <View style={styles.headerActions}>
-          <IconBtn
-            icon={view === 'grid' ? 'list-outline' : 'grid-outline'}
-            label={view === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
-            onPress={() => { Haptics.selectionAsync(); setView(view === 'grid' ? 'list' : 'grid'); }}
-            t={t}
-          />
+          <ViewMenu view={view} onView={setView} onShelf={() => router.push('/shelf' as Href)} />
           {/* Hidden on an empty shelf: the empty state's button is the one primary there. */}
           {shelfEmpty ? null : (
             <PressBlock
@@ -336,34 +331,6 @@ export default function Library() {
   );
 }
 
-function IconBtn({
-  icon,
-  label,
-  onPress,
-  t,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-  t: ReturnType<typeof useTheme>;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [
-        styles.iconBtn,
-        { backgroundColor: t.bgSec, borderColor: t.border },
-        pressed && { opacity: 0.8 },
-      ]}
-    >
-      <Ionicons name={icon} size={20} color={t.text} />
-    </Pressable>
-  );
-}
-
 // Per-category empty copy. Shown when a status tab has no books (and no search /
 // filter is narrowing the shelf) — each gets a prominent "Add books" CTA, except
 // Finished and DNF: adding a book never lands it there, so they point at Reading.
@@ -493,7 +460,6 @@ const styles = StyleSheet.create({
   title: { fontFamily: FONTS.serifBold, fontSize: 38, lineHeight: 40 },
   count: { fontFamily: FONTS.mono, fontSize: 12, fontVariant: ['tabular-nums'] },
   headerActions: { flexDirection: 'row', gap: 10, marginBottom: 2 },
-  iconBtn: { width: 42, height: 42, borderRadius: RADIUS.md, borderWidth: BORDER_WIDTH, alignItems: 'center', justifyContent: 'center' },
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,6 +1,6 @@
 import type { HostInstance, ScrollViewInstance } from 'react-native';
 import * as Sharing from 'expo-sharing';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   LayoutChangeEvent,
   NativeScrollEvent,
@@ -284,8 +284,9 @@ export default function ShareCard() {
   };
 
   // Size the card to fit the measured preview area by BOTH width and height, so it
-  // can never overflow into the controls above/below it.
-  const previewW = useMemo(() => {
+  // can never overflow into the controls above/below it. A plain function, not a
+  // hook: this runs after the "Nothing to share" early return.
+  const previewW = (() => {
     if (!area.w || !area.h) return 0;
     const byWidth = area.w - 28;
     // area.h includes the preview area's own padding (12 + 12) and the card sits
@@ -293,7 +294,7 @@ export default function ShareCard() {
     // overflow cut the card's top and bottom edges off.
     const byHeight = (area.h - 24 - 20 - 4) / CARD_RATIO;
     return Math.max(120, Math.min(byWidth, byHeight, 300));
-  }, [area]);
+  })();
 
   const onPreviewLayout = (e: LayoutChangeEvent) =>
     setArea({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
